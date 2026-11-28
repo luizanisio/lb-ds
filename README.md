@@ -17,6 +17,7 @@ validation of LLM-as-a-judge Likert ratings against human experts (weighted κ, 
 | `lbds-extrair` | Roda um prompt sobre milhares de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAIA `oa:`) ou vLLM local, com retomada automática e saída em parquet |
 | `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
 | `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e decide se o juiz está validado |
+| `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
 
 Todas aceitam o YAML como argumento posicional ou `--config` e também rodam como
 `python -m lbds <extrair|comparar|avaliar>`.
@@ -32,13 +33,35 @@ pip install "lb-ds[completo]"     # tudo acima
 ```
 
 Enquanto o pacote não estiver publicado no PyPI, instale direto do GitHub:
-`pip install git+https://github.com/luizanisio/lb-ds.git` (ou com extras, ex.:
-`pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"`).
+
+```bash
+pip install git+https://github.com/luizanisio/lb-ds.git
+# ou com extras, ex.:
+pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
+```
 
 Python ≥ 3.10. Em um ambiente que já tem torch/vLLM configurados para a GPU (por exemplo, um
 ambiente de treinamento), instale **sem extras** para não alterar esse stack.
 
 Sem instalar (modo base): `uvx --from lb-ds lbds-comparar config.yaml`.
+
+### Verificando o ambiente
+
+```bash
+lbds-ambiente                  # base + estado dos extras, GPU e variáveis de ambiente
+lbds-ambiente --extras bert    # exige também o extra [bert] (ou: vllm, apis-extras, todos)
+lbds-ambiente --json           # saída para automação
+```
+
+O verificador compara a versão instalada de cada pacote com a mínima do `pyproject.toml` e a
+versão com que o lb-ds foi validado, testa o import de cada um (em subprocesso, com tempo limite),
+mostra GPU/CUDA e indica quais variáveis de ambiente estão definidas, **sem exibir seus valores**.
+No fim, lista os comandos `pip` para corrigir o que faltar. Código de saída: 0 = ok, 1 = problema
+na base, 2 = problema em extra exigido. Se uma CLI falhar por dependência ausente, ela sugere rodar
+o `lbds-ambiente`.
+
+Para incluir um pacote ou mudar uma versão mínima, edite só o `pyproject.toml`. Nomes de import,
+versões testadas, dicas e variáveis verificadas ficam em `src/lbds/ambiente_config.py`.
 
 ## Passo a passo com os exemplos
 
