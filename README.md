@@ -46,6 +46,13 @@ offline:
 | [`exemplos/puil/`](exemplos/puil/) | respostas em **texto livre** de 3 modelos ajustados, comparação com o gabarito, juiz LLM e validação do juiz (avaliações sintéticas) |
 | [`exemplos/json_sintetico/`](exemplos/json_sintetico/) | extração de **JSON estruturado** (contratos fictícios), com métrica escolhida por campo |
 | [`exemplos/summa/`](exemplos/summa/) | 20 acórdãos reais do STJ (sem dados pessoais de partes): **calibração da ROPE por réplicas** de treino e comparação entre protocolos com a ROPE calibrada ; notebook para o Colab: [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/summa/exemplos.ipynb) |
+| [`exemplos/scripts/`](exemplos/scripts/) | **métricas neurais** (BERTScore e SBERT) em textos e JSONs, comparadas ao ROUGE; requer o extra `[bert]` |
+
+Cada pasta tem um `exemplos.ipynb` que apresenta os dados e executa as etapas, e que abre direto
+no Google Colab (a primeira célula baixa o repositório e instala o pacote). Os notebooks são só
+exemplos visuais: na máquina local, os mesmos passos rodam pela linha de comando indicada no
+cabeçalho de cada um.
+
 
 ```bash
 git clone https://github.com/luizanisio/lb-ds && cd lb-ds/exemplos/puil
