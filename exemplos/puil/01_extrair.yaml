@@ -1,0 +1,39 @@
+# ==========================================================================
+# Exemplo PUIL — extração em lote (OPCIONAL: requer uma API ou GPU)
+# Executar (nesta pasta):  lbds-extrair 01_extrair.yaml
+# Ver só o prompt do 1º item (sem chamar o modelo):  lbds-extrair 01_extrair.yaml --prompt
+# Ver resultados já gravados:                        lbds-extrair 01_extrair.yaml --view
+# ==========================================================================
+# As predições usadas nas etapas seguintes já estão em saidas/ — esta etapa só é
+# necessária para gerar as respostas de um novo modelo.
+
+modelo:
+  # Escolha UM provedor (chaves de API no .env — veja .env.example na raiz do lb-ds):
+  #   "or:qwen/qwen-2.5-7b-instruct"    OpenRouter (PESSOAL_OPENROUTER_API_KEY)
+  #   "mt:sabia-4"                      Maritaca (PESSOAL_MARITACA_API_KEY)
+  #   "tg:<modelo>"                     Together (PESSOAL_TOGETHER_API_KEY; pip install "lb-ds[apis-extras]")
+  #   "vl:<modelo>"                     servidor vLLM/compatível com OpenAI (VLLM_URL, VLLM_API_KEY)
+  #   "Qwen/Qwen2.5-1.5B-Instruct"      vLLM local em GPU (pip install "lb-ds[vllm]")
+  caminho: "or:qwen/qwen-2.5-7b-instruct"
+  lora: ""
+
+geracao:
+  max_tokens: 512
+  temperature: 0.01
+  top_k: 2
+  top_p: 0.9
+  batch_size: 4          # em APIs remotas: número de chamadas concorrentes
+  max_itens: 10          # limite para um teste rápido (remova para processar os 100 itens)
+  tentativas: 3
+
+entrada:
+  arquivo: "./dados/entrada_puil.csv"
+  campo_chave: "id"
+  campo_texto: "prompt"
+  prompt_template: "./dados/prompt_puil.txt"
+  variavel_texto: "<<--TEXTO-->>"
+  system_prompt: "Responda de forma objetiva, em uma ou duas frases."
+
+saida:
+  arquivo: "./saidas/saida_puil_novo_modelo.parquet"
+  tipo_saida: "str"

@@ -1,0 +1,11 @@
+Extraia do contrato abaixo as informações pedidas e responda APENAS com um JSON no formato:
+{"tipo": "<tipo do contrato>", "partes": ["<parte 1>", "<parte 2>", ...], "valor": "R$ <valor global>", "data_assinatura": "AAAA-MM-DD", "vigencia_meses": "<número de meses>", "objeto": "<objeto do contrato>"}
+
+Regras:
+- Use exatamente os nomes das partes como aparecem no texto; marque a interveniente com " (interveniente)".
+- Escreva o valor como no texto (ex.: "R$ 12.500,00") e a data no formato AAAA-MM-DD.
+- Se uma informação não constar no texto, omita a chave.
+
+<Contrato>
+<<TEXTO>>
+</Contrato>

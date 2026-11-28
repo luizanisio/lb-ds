@@ -1,0 +1,31 @@
+# ==========================================================================
+# Exemplo JSON sintético — extração estruturada (OPCIONAL: requer uma API ou GPU)
+# Executar (nesta pasta):  lbds-extrair 01_extrair.yaml
+# Ver o prompt do 1º item sem chamar o modelo:  lbds-extrair 01_extrair.yaml --prompt
+# ==========================================================================
+# As extrações simuladas usadas na comparação já estão em saidas/. Use esta etapa
+# para extrair com um modelo de verdade e incluí-lo em 02_comparar.yaml.
+
+modelo:
+  caminho: "or:qwen/qwen-2.5-7b-instruct"   # OpenRouter; ou "mt:...", "tg:...", "vl:...", ou um modelo HF (vLLM local)
+  lora: ""
+
+geracao:
+  max_tokens: 1024
+  temperature: 0.01
+  top_k: 2
+  top_p: 0.9
+  batch_size: 4
+  tentativas: 3
+
+entrada:
+  arquivo: "./dados/documentos.csv"
+  campo_chave: "id"
+  campo_texto: "texto"
+  prompt_template: "./prompt_extracao.txt"
+  variavel_texto: "<<TEXTO>>"
+  system_prompt: ""
+
+saida:
+  arquivo: "./saidas/modelo_api.parquet"
+  tipo_saida: "json"                     # a resposta é convertida/validada como JSON

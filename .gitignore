@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- lb-ds ---
+# saídas geradas ao rodar os exemplos
+exemplos/*/compara/
+exemplos/*/analise_*/
+exemplos/puil/03_juiz/entrada_juiz.parquet
+exemplos/puil/03_juiz/juiz_*/
+exemplos/*/saidas/*_novo_modelo.parquet
+exemplos/*/saidas/modelo_api.parquet
+*.yaml.lock
+# saídas dos testes
+tests/_teste_estatistica/

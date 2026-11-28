@@ -1,0 +1,78 @@
+# ==========================================================================
+# Exemplo PUIL — comparação de respostas em texto livre contra o gabarito
+# Executar (nesta pasta):  lbds-comparar 02_comparar.yaml
+# Refazer só estatística/gráficos/planilha:  lbds-comparar 02_comparar.yaml --estatisticas
+# ==========================================================================
+# Caminhos relativos partem da pasta deste YAML. As predições em saidas/ foram
+# geradas por três versões de um Qwen2.5-1.5B treinado no mini experimento PUIL.
+
+saida:
+  pasta_extracao: "./compara"                    # JSONs extraídos dos parquets (um por documento)
+  pasta: "./compara/analises"                    # relatórios, gráficos, planilha e estatística
+  arquivo_base: "comparacao_puil"
+  regerar_planilha_base: true
+  linguagem_graficos: "pt"
+
+execucao:
+  max_workers: 4
+  teste_rapido: false
+  gerar_graficos: true
+  llm_as_a_judge: false
+  analise_estatistica: true
+  ignorar_erro_extracao: true
+
+# Estatística frequentista (Friedman, Nemenyi, Wilcoxon + Holm) e bayesiana (baycomp/ROPE)
+estatistica:
+  bayesiana: true
+  frequentista: true
+  protocolos:
+    panorama: "TODOS"
+  metricas_automaticas:
+    rope: 0.01
+    campos: [resposta]
+    metricas: [rouge_l, levenshtein]
+
+# Gabarito (CSV com id e resposta esperada em texto livre)
+modelo_base:
+  arquivo: "./dados/saida_puil.csv"
+  rotulo: "Gabarito"
+  familia: "Humano"
+  campos_parquet:
+    id: "id"
+    resposta: "completion"
+    saida_json: false                            # texto livre vira {"resposta": "<texto>"}
+
+modelos_comparacao:
+  - arquivo: "./saidas/saida_puil_full.parquet"
+    rotulo: "full"
+    familia: "Qwen2.5-1.5B"
+  - arquivo: "./saidas/saida_puil_lora.parquet"
+    rotulo: "lora"
+    familia: "Qwen2.5-1.5B"
+  - arquivo: "./saidas/saida_puil_lora_etapas.parquet"
+    rotulo: "etapas"
+    familia: "Qwen2.5-1.5B"
+
+configuracao_comparacao:
+  padronizar_simbolos: true
+  rouge_stemmer: true
+  nome_campo_id: "id"
+  rotulo_campo_id: "ID"
+  campos_parquet:                                # formato das saídas do lbds-extrair
+    id: "chave"
+    resposta: "resposta"
+    resumo_tokens: "resumo"
+    erro: "erro"
+    saida_json: false
+  mascaras:                                      # padrão dos arquivos extraídos dos parquets
+    extracao: ".json"
+    tokens: ".tokens.json"
+    avaliacao: ".avaliacao.json"
+    observabilidade: ".obs.json"
+  campos:
+    rouge_l: [resposta]
+    rouge_2: [resposta]
+    levenshtein: [resposta]
+    # Métricas neurais (requerem: pip install "lb-ds[bert]"):
+    # bertscore: [resposta]
+    # sbert_medio: [resposta]

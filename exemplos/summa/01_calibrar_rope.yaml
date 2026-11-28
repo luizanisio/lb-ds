@@ -1,0 +1,114 @@
+# ==========================================================================
+# Exemplo Summa — ETAPA 1: calibração da ROPE pelas réplicas d1, d1a, d1b
+# Executar (nesta pasta):  lbds-comparar 01_calibrar_rope.yaml
+# ==========================================================================
+# d1, d1a e d1b são o MESMO protocolo de treinamento executado três vezes. Como
+# não deveriam diferir, a variação entre eles mede o "ruído" de execução. A ROPE
+# das métricas automáticas é a menor margem sob a qual todos os pares de réplicas
+# saem equivalentes: o MAIOR valor da coluna "ROPE Mín. (Eq)" entre os pares, em
+# compara/calibracao/bayesiana/analise_bayesiana.md. Esse valor é transcrito à mão
+# em 02_comparar_b_d1.yaml (pré-registro).
+
+saida:
+  pasta_extracao: "./compara/jsons_calibracao"
+  pasta: "./compara/calibracao"
+  arquivo_base: "summa_replicas_d1"
+  regerar_planilha_base: true
+  linguagem_graficos: "pt"
+
+execucao:
+  max_workers: 4
+  teste_rapido: false
+  gerar_graficos: true
+  llm_as_a_judge: false
+  analise_estatistica: true
+  ignorar_erro_extracao: false
+
+estatistica:
+  frequentista: true
+  bayesiana: true
+  limiar: 0.95
+  calibracao_rope: true            # não inclui o gabarito (professor) entre os protocolos
+  protocolos:
+    Replicas_D1: [D1, D1a, D1b]
+  metricas_automaticas:
+    rope: 0.01                     # provisória: aqui interessa a coluna "ROPE Mín. (Eq)"
+    campos: ["Likert", "MetaDados"]
+    metricas: [rouge_l]
+
+modelo_base:
+  arquivo: "./dados/gabarito_qwen235b.parquet"
+  rotulo: "Qwen235b"
+  alias: "Prof"
+  familia: "Qwen-235B"
+
+modelos_comparacao:
+  - arquivo: "./saidas/saida_qwen7b_d1.parquet"
+    rotulo: "Qwen7B(d1)"
+    alias: "D1"
+    familia: "Qwen-7B"
+  - arquivo: "./saidas/saida_qwen7b_d1a.parquet"
+    rotulo: "Qwen7B(d1a)"
+    alias: "D1a"
+    familia: "Qwen-7B"
+  - arquivo: "./saidas/saida_qwen7b_d1b.parquet"
+    rotulo: "Qwen7B(d1b)"
+    alias: "D1b"
+    familia: "Qwen-7B"
+
+configuracao_comparacao:
+  padronizar_simbolos: true
+  rouge_stemmer: true
+  nome_campo_id: "id"
+  rotulo_campo_id: "ID"
+  campos_parquet:
+    id: "chave"
+    resposta: "resposta"
+    resumo_tokens: "resumo"
+    erro: "erro"
+    saida_json: true
+  mascaras:
+    extracao: ".json"
+    tokens: ".tokens.json"
+    avaliacao: ".avaliacao.json"
+    observabilidade: ".obs.json"
+  campos:
+    rouge_l:
+      - "(global)"
+      - "Materia"
+      - "Dispositivo"
+      - "Temas.Ponto"
+      - "Temas.Argumentos"
+      - "Temas.Doutrina"
+      - "Temas.Conceitos"
+      - "Resumo"
+      - "Likert"
+      - "MetaDados"
+    levenshtein:
+      - "Tipo"
+      - "DataJulgamento"
+    # Métricas neurais do experimento original (requerem: pip install "lb-ds[bert]";
+    # o modelo jurídico tem ~1,3 GB). Descomente para reproduzir o desenho completo:
+    # bertscore: ["(global)", "Materia", "Dispositivo", "Temas", "Resumo", "Likert", "MetaDados"]
+    # sbert_medio: ["(global)", "Materia", "Dispositivo", "Temas", "Resumo", "Likert", "MetaDados"]
+  # modelos:
+  #   bertscore: "stjiris/bert-large-portuguese-cased-legal-mlm-mkd-nli-sts-v1"
+  #   sbert:
+  #     medio: "stjiris/bert-large-portuguese-cased-legal-mlm-mkd-nli-sts-v1"
+
+# Campos virtuais: agrupam campos da extração em uma única unidade de comparação.
+#   Likert    — os campos que o juiz LLM avalia no experimento (conteúdo jurídico)
+#   MetaDados — referências normativas e jurisprudenciais
+# (No experimento original, MetaDados também inclui Partes.Tipo/Partes.Nome; aqui o
+#  campo Partes foi removido dos dados.)
+campos_virtuais:
+  Likert:
+    - Materia
+    - Temas.Ponto
+    - Temas.Argumentos
+    - Temas.Doutrina
+    - Temas.Conceitos
+    - Resumo
+  MetaDados:
+    - Temas.Normas
+    - Temas.Jurisprudencia

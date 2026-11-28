@@ -1,0 +1,27 @@
+Atue como avaliador (juiz) da qualidade de uma resposta gerada por um modelo de linguagem para uma pergunta sobre o Pedido de Uniformização de Interpretação de Lei (PUIL). Compare a resposta do modelo com a resposta de referência e atribua uma nota de 1 a 4.
+
+ESCALA:
+- 4 - Excelente: correta e completa em relação à referência.
+- 3 - Adequada: correta, com pequenas imprecisões que não distorcem o conteúdo.
+- 2 - Ruim: erros relevantes, omissões importantes ou trechos inventados.
+- 1 - Inaceitável: errada, inventada ou sem relação com a pergunta.
+
+PROBLEMAS (marque todos os aplicáveis; obrigatório para notas 1 e 2):
+- alucinacao: informação inventada, ausente da referência.
+- omissao: informação essencial da referência ausente da resposta.
+- erro_factual: conteúdo que contradiz a referência.
+
+<Pergunta>
+<<PERGUNTA>>
+</Pergunta>
+
+<RespostaReferencia>
+<<REFERENCIA>>
+</RespostaReferencia>
+
+<RespostaModelo>
+<<RESPOSTA>>
+</RespostaModelo>
+
+Responda apenas com um JSON no formato:
+{"nota": <1 a 4>, "problemas": ["<problema>", ...]}

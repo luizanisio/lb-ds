@@ -1,0 +1,70 @@
+# ==========================================================================
+# Exemplo JSON sintético — comparação campo a campo de extrações estruturadas
+# Executar (nesta pasta):  lbds-comparar 02_comparar.yaml
+# ==========================================================================
+# Dados fictícios gerados por gerar_dados.py: cada documento é um contrato e a
+# extração é um JSON com tipo, partes, valor, data_assinatura, vigencia_meses e objeto.
+
+saida:
+  pasta_extracao: "./compara"
+  pasta: "./compara/analises"
+  arquivo_base: "comparacao_contratos"
+  regerar_planilha_base: true
+  linguagem_graficos: "pt"
+
+execucao:
+  max_workers: 4
+  teste_rapido: false
+  gerar_graficos: true
+  llm_as_a_judge: false
+  analise_estatistica: true
+  ignorar_erro_extracao: true
+
+estatistica:
+  bayesiana: true
+  frequentista: true
+  protocolos:
+    panorama: "TODOS"
+  metricas_automaticas:
+    rope: 0.01
+    campos: ["(global)", "objeto"]
+    metricas: [rouge_l]
+
+modelo_base:
+  arquivo: "./dados/gabarito.parquet"
+  rotulo: "Gabarito"
+  familia: "Gabarito"
+
+modelos_comparacao:
+  - arquivo: "./saidas/modelo_preciso.parquet"
+    rotulo: "preciso"
+    familia: "Simulado"
+  - arquivo: "./saidas/modelo_medio.parquet"
+    rotulo: "medio"
+    familia: "Simulado"
+  - arquivo: "./saidas/modelo_fraco.parquet"
+    rotulo: "fraco"
+    familia: "Simulado"
+
+configuracao_comparacao:
+  padronizar_simbolos: true
+  rouge_stemmer: true
+  nome_campo_id: "id"
+  rotulo_campo_id: "ID"
+  campos_parquet:
+    id: "chave"
+    resposta: "resposta"
+    resumo_tokens: "resumo"
+    erro: "erro"
+    saida_json: true                    # a resposta é um JSON estruturado
+  mascaras:                                      # padrão dos arquivos extraídos dos parquets
+    extracao: ".json"
+    tokens: ".tokens.json"
+    avaliacao: ".avaliacao.json"
+    observabilidade: ".obs.json"
+  campos:
+    rouge_l: ["(global)", "objeto"]     # (global) = documento JSON inteiro
+    rouge_1: ["partes"]                 # listas: sobreposição dos itens
+    levenshtein: ["tipo", "valor", "data_assinatura", "vigencia_meses"]
+    # Métricas neurais (requerem: pip install "lb-ds[bert]"):
+    # bertscore: ["objeto"]

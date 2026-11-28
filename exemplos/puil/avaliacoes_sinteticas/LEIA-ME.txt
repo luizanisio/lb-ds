@@ -1,0 +1,3 @@
+DADOS SINTÉTICOS — não são avaliações reais.
+Gerados por ../gerar_avaliacoes_sinteticas.py (semente fixa) apenas para
+demonstrar o lbds-avaliar. Veja ../README.md.

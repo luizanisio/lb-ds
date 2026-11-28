@@ -1,0 +1,32 @@
+# ==========================================================================
+# Exemplo PUIL — juiz LLM (OPCIONAL: requer uma API)
+# 1) python gerar_entrada_juiz.py      (gera entrada_juiz.parquet)
+# 2) lbds-extrair 03_juiz.yaml          (uma rodada do juiz)
+# Para N rodadas (teste-reteste), repita trocando saida.arquivo para
+# juiz_02/saida_juiz_llm.parquet, juiz_03/... — o lbds-avaliar agrupa as pastas
+# juiz_01, juiz_02, ... no grupo "juiz".
+# ==========================================================================
+
+modelo:
+  caminho: "or:openai/gpt-oss-20b"     # OpenRouter; ou "mt:sabia-4", "tg:...", "vl:..." (veja .env.example)
+  lora: ""
+
+geracao:
+  max_tokens: 1024
+  temperature: 0.01
+  top_k: 2
+  top_p: 0.9
+  batch_size: 8
+  tentativas: 3
+
+entrada:
+  arquivo: "./entrada_juiz.parquet"
+  campo_chave: "chave"
+  campo_texto: "texto"
+  prompt_template: ""                  # o texto já é o prompt completo
+  variavel_texto: ""
+  system_prompt: ""
+
+saida:
+  arquivo: "./juiz_01/saida_juiz_llm.parquet"
+  tipo_saida: "json"                   # {"nota": 1..4, "problemas": [...]}
