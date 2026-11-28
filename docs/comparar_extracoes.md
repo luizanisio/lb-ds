@@ -247,3 +247,11 @@ Ao finalizar a extração, o sistema gera um arquivo `extracao_finalizada.md` na
 - Os **Relatórios Analíticos**, CSVs globais e Gráficos residirão perenemente na infraestrutura em `<saida.pasta>/`.
 - **Insumo para Treino**: A pasta gerada em `<saida.pasta>/divisoes` congraça o output analítico deste pipeline. Ali residirão os arquivos `divisao_<modelo>.csv` com identificações documentais (`id`), sub-anotações sobre quantificabilidade e a qual fração (teste, validacao, treino) aquele registro foi sorteado.
 - Para realizar o seu Fine-Tuning interligado, você copia ou aponta este `.csv` na chave iterativa de pipeline em `treinar_unsloth.py` através da chave mãe `curriculum.divisao[x].arquivo:` .
+
+## 📊 Exemplo de saída (Summa)
+
+![Desempenho médio por campo (ROUGE F1) — exemplo Summa](imagens/summa_comparativo_campos_rouge.png)
+
+![Heatmap bayesiano pareado (ROUGE-L no campo Likert) — exemplo Summa](imagens/summa_bayes_b_vs_d1_likert_heatmap.png)
+
+Os dois gráficos acima vêm da execução de [`exemplos/summa/02_comparar_b_d1.yaml`](../exemplos/summa/02_comparar_b_d1.yaml) (recorte ilustrativo de 20 acórdãos anonimizados, comparando o protocolo `B` com três réplicas de treino do protocolo `D1`). O primeiro permite inspecionar rapidamente onde cada modelo ganha ou perde **campo a campo** — incluindo os campos virtuais `Likert` e `MetaDados` — mostrando, por exemplo, vantagem do `Qwen7B(b)` em `Dispositivo`, `Resumo` e `Likert`, enquanto campos como `MetaDados` e `Temas.Doutrina` variam pouco entre os modelos. O segundo transforma essa diferença observada no campo `Likert` em decisão estatística pareada (com `ROPE = 0,0153` e limiar de 95%): as células verdes e vermelhas confirmam que `B` supera `D1` (99,0%) e `D1a` (95,8%), enquanto as células cinzas (`B × D1b` e os pares entre as réplicas `D1`, `D1a` e `D1b`) sinalizam casos **incertos**, em que a amostra pequena ainda não basta para cravar superioridade nem equivalência prática.
