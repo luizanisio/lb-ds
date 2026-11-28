@@ -85,14 +85,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-# A camada bayesiana é opcional: sem `util_est_bayesiana` (ou sem matplotlib) o
-# pipeline segue normalmente, apenas sem esta análise.
-try:
-    from lbds.comparacao import bayesiana as bayes
-    BAYES_DISPONIVEL = True
-except ImportError:  # pragma: no cover - depende do ambiente
-    bayes = None
-    BAYES_DISPONIVEL = False
+from lbds.comparacao import bayesiana as bayes
 
 from lbds.comparacao.estatistica import (MAPA_METRICA_SUFIXO, MAPA_METRICA_DISPLAY,
                                       montar_mapa_aliases, montar_dataframes_llm,
@@ -1296,10 +1289,6 @@ def executar_analise_bayesiana(analisador, dados_analise, config, pasta_saida) -
     """
     cfg = configurar_bayesiana(config)
     if not cfg.ativo:
-        return {}
-
-    if not BAYES_DISPONIVEL:
-        print("   ⚠️  Módulo util_est_bayesiana não encontrado. Pulando análise bayesiana.")
         return {}
 
     if analisador is None or getattr(analisador, '_resultados', None) is None:

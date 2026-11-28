@@ -7,17 +7,15 @@ Fonte: https://github.com/luizanisio/lb-ds
 realizar_avaliacoes_graficos.py
 ===============================
 
-Camada de visualização de ``realizar_avaliacoes.py``. **Não faz nenhuma conta**:
+Camada de visualização de ``lbds.avaliacao.pipeline``. **Não faz nenhuma conta**:
 recebe os DataFrames já calculados e desenha.
 
-Duas fontes de gráficos:
+Fontes de gráficos:
 
-* ``util_graficos.UtilGraficos`` — gráficos herdados do pipeline anterior
-  (distribuições, boxplot, barras com IC). Se o pacote não estiver disponível,
-  esses gráficos são pulados com aviso e a estatística segue normalmente.
+* ``lbds.core.graficos.UtilGraficos`` — distribuições, boxplot, barras com IC.
 * ``matplotlib`` direto — matriz de confusão e distribuição das diferenças, as
   duas figuras da validação.
-* ``util_est_bayesiana`` — heatmap da comparação bayesiana, quando a etapa é
+* ``lbds.comparacao.bayesiana`` — heatmap da comparação bayesiana, quando a etapa é
   ativada. O desenho mora lá porque a mesma figura serve à comparação entre
   protocolos de treinamento, que não passa por este pipeline.
 
@@ -41,19 +39,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 
-try:
-    from lbds.core.graficos import Cores, UtilGraficos
-    UTIL_DISPONIVEL = True
-except ImportError:  # o pipeline estatístico não depende deste pacote
-    Cores = UtilGraficos = None
-    UTIL_DISPONIVEL = False
-
-try:
-    from lbds.comparacao import bayesiana as est
-    BAYES_DISPONIVEL = True
-except ImportError:  # só é exigido quando a etapa bayesiana é ativada
-    est = None
-    BAYES_DISPONIVEL = False
+from lbds.core.graficos import Cores, UtilGraficos
+from lbds.comparacao import bayesiana as est
 
 PISO_ADEQUACAO = 3
 
@@ -107,9 +94,6 @@ def _estilo(ax, titulo: str = "", xlabel: str = "", ylabel: str = "") -> None:
     ax.grid(axis="y", linestyle=":", alpha=0.4)
     ax.set_axisbelow(True)
 
-
-def _aviso_util(nome: str) -> None:
-    print(f"  ⚠ util_graficos indisponível — gráfico '{nome}' não gerado.")
 
 
 def _registrar(caminho, gerados: list) -> None:
@@ -170,9 +154,6 @@ def graficos_grupo(r: dict, saida: str) -> list:
 
 def _distribuicoes(r: dict, saida: str, gerados: list, rot: dict) -> None:
     """01–03: distribuição das notas por avaliador e da variável primária."""
-    if not UTIL_DISPONIVEL:
-        _aviso_util("distribuições")
-        return
     df, pivo = r["df"], r["pivo"]
     grade = {
         f"{rot['avaliador']} {a}": {
@@ -204,9 +185,6 @@ def _distribuicoes(r: dict, saida: str, gerados: list, rot: dict) -> None:
 
 def _viabilidade(r: dict, saida: str, gerados: list) -> None:
     """04: proporção de documentos adequados com IC 95% Wilson."""
-    if not UTIL_DISPONIVEL:
-        _aviso_util("viabilidade")
-        return
     descritivas = r["descritivas"]
     _registrar(UtilGraficos.gerar_barras_ic(
         categorias=list(descritivas.index),
@@ -242,9 +220,6 @@ def _confusao_avaliadores(r: dict, saida: str, gerados: list, rot: dict) -> None
 
 def _ranks(r: dict, saida: str, gerados: list) -> None:
     """06: ranks médios do Friedman entre fontes."""
-    if not UTIL_DISPONIVEL:
-        _aviso_util("ranks")
-        return
     _registrar(UtilGraficos.gerar_grafico_barras(
         r["comparacao"]["ranks_medios"].to_frame("Rank médio"),
         titulo="Ranks médios entre as fontes (1 = melhor desempenho)",
@@ -255,9 +230,6 @@ def _ranks(r: dict, saida: str, gerados: list) -> None:
 
 def _complementares(r: dict, saida: str, gerados: list) -> None:
     """07–09: problemas apontados, custo e taxa de falhas."""
-    if not UTIL_DISPONIVEL:
-        _aviso_util("problemas/custo/falhas")
-        return
     if not r["problemas"].empty:
         _registrar(UtilGraficos.gerar_grafico_barras(
             r["problemas"].transpose(),
@@ -302,9 +274,6 @@ def grafico_bayes(matriz, caminho: str, titulo: str,
         Lista com o nome do arquivo gerado, ou vazia se o módulo não estiver
         disponível ou a matriz vier vazia.
     """
-    if not BAYES_DISPONIVEL:
-        _aviso_util("heatmap bayesiano")
-        return []
     if matriz is None or len(matriz) == 0:
         return []
     _, gerado = est.heatmap(matriz, arquivo_saida=caminho, titulo=titulo,
@@ -325,9 +294,6 @@ def grafico_diferencas_bayes(matriz, caminho: str, titulo: str, **opcoes) -> lis
         Lista com o nome do arquivo gerado, ou vazia se o módulo não estiver
         disponível ou a matriz vier vazia.
     """
-    if not BAYES_DISPONIVEL:
-        _aviso_util("forest plot bayesiano")
-        return []
     if matriz is None or len(matriz) == 0:
         return []
     _, gerado = est.grafico_diferencas(matriz, arquivo_saida=caminho,

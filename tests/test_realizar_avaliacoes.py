@@ -57,21 +57,13 @@ from lbds.avaliacao import pipeline as ra
 TOLERANCIA = 1e-9
 CATEGORIAS = [1, 2, 3, 4]
 
-# As bibliotecas de referência são opcionais: sem elas, os testes de
-# equivalência com sklearn/statsmodels são pulados (as fórmulas internas do
-# pipeline continuam testadas contra valores conhecidos e propriedades).
-try:
-    from sklearn.metrics import cohen_kappa_score
-    SKLEARN_OK = True
-except ImportError:                                       # pragma: no cover
-    SKLEARN_OK = False
-try:
-    from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
-    from statsmodels.stats.multitest import multipletests
-    from statsmodels.stats.proportion import proportion_confint
-    STATSMODELS_OK = True
-except ImportError:                                       # pragma: no cover
-    STATSMODELS_OK = False
+# Bibliotecas de referência (dependências obrigatórias do lb-ds): os testes
+# conferem que o pipeline reporta exatamente os valores delas e que esses valores
+# batem com as fórmulas do livro, implementadas de forma independente abaixo.
+from sklearn.metrics import cohen_kappa_score
+from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
+from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.proportion import proportion_confint
 
 
 # =============================================================================
@@ -219,14 +211,12 @@ class TesteCohen(unittest.TestCase):
         self.assertAlmostEqual(ra.cohen_kappa(self.a, self.b, CATEGORIAS),
                                cohen_formula(self.a, self.b, CATEGORIAS), places=9)
 
-    @unittest.skipUnless(SKLEARN_OK, "scikit-learn ausente")
     def test_formula_igual_ao_sklearn(self):
         self.assertAlmostEqual(
             cohen_formula(self.a, self.b, CATEGORIAS),
             cohen_kappa_score(self.a, self.b, labels=CATEGORIAS, weights="quadratic"),
             places=9)
 
-    @unittest.skipUnless(SKLEARN_OK, "scikit-learn ausente")
     def test_binario_igual_ao_sklearn(self):
         """Caso usado na Camada 4: binarização adequado/inadequado."""
         bin_a = (self.a >= ra.PISO_ADEQUACAO).astype(int)
@@ -236,7 +226,6 @@ class TesteCohen(unittest.TestCase):
             cohen_kappa_score(bin_a, bin_b, labels=[0, 1], weights="quadratic"),
             places=9)
 
-    @unittest.skipUnless(SKLEARN_OK, "scikit-learn ausente")
     def test_multiplas_sementes(self):
         for semente in range(5):
             a, b = gerar_pareado(semente=semente)
@@ -273,7 +262,6 @@ class TesteFleiss(unittest.TestCase):
     def setUp(self):
         self.matriz = gerar_matriz()
 
-    @unittest.skipUnless(STATSMODELS_OK, "statsmodels ausente")
     def test_pipeline_igual_ao_statsmodels(self):
         """O valor reportado é o do statsmodels, não uma conta nossa."""
         tabela, _ = aggregate_raters(self.matriz)
@@ -281,9 +269,8 @@ class TesteFleiss(unittest.TestCase):
             ra.fleiss_nao_ponderado(self.matriz, CATEGORIAS)["kappa"],
             fleiss_kappa(tabela, method="fleiss"), places=9)
 
-    @unittest.skipUnless(STATSMODELS_OK, "statsmodels ausente")
-    def test_reserva_igual_a_biblioteca(self):
-        """A fórmula de reserva (sem statsmodels) precisa dar o mesmo número."""
+    def test_componentes_internos_coerentes_com_biblioteca(self):
+        """P_o e P_e internos (que vão ao relatório) reproduzem o κ do statsmodels."""
         tabela, _ = aggregate_raters(self.matriz)
         self.assertAlmostEqual(
             ra._fleiss_interno(self.matriz, CATEGORIAS)["kappa"],
@@ -294,8 +281,8 @@ class TesteFleiss(unittest.TestCase):
         self.assertAlmostEqual(
             ra.fleiss_nao_ponderado(matriz, CATEGORIAS)["kappa"], 1.0, places=9)
 
-    def test_reserva_igual_a_formula_independente(self):
-        """Vale mesmo sem statsmodels: a reserva bate com a fórmula do livro."""
+    def test_componentes_internos_iguais_a_formula_independente(self):
+        """Os componentes internos batem com a fórmula do livro."""
         self.assertAlmostEqual(
             ra._fleiss_interno(self.matriz, CATEGORIAS)["kappa"],
             fleiss_formula(self.matriz, CATEGORIAS, pesos=np.eye(len(CATEGORIAS))),
@@ -377,7 +364,6 @@ class TesteHolm(unittest.TestCase):
         np.testing.assert_allclose(ra.correcao_holm(self.p), holm_formula(self.p),
                                    atol=TOLERANCIA)
 
-    @unittest.skipUnless(STATSMODELS_OK, "statsmodels ausente")
     def test_formula_igual_ao_statsmodels(self):
         np.testing.assert_allclose(holm_formula(self.p),
                                    multipletests(self.p, method="holm")[1],
@@ -414,7 +400,6 @@ class TesteWilson(unittest.TestCase):
                 self.assertAlmostEqual(li, esperado[0], places=9)
                 self.assertAlmostEqual(ls, esperado[1], places=9)
 
-    @unittest.skipUnless(STATSMODELS_OK, "statsmodels ausente")
     def test_formula_igual_ao_statsmodels(self):
         for sucessos, total in [(45, 50), (150, 210), (1, 20), (0, 30), (30, 30)]:
             with self.subTest(sucessos=sucessos, total=total):
@@ -590,14 +575,11 @@ class TesteMetricasBinarias(unittest.TestCase):
 class TesteBayesiana(unittest.TestCase):
     """Camada bayesiana: a integração com o `baycomp` via `util_est_bayesiana`.
 
-    O gate exige o módulo; sem ele (ou sem o `baycomp`) os testes desta classe
-    são pulados — e a validação, na prática, falha com RuntimeError.
+    O `baycomp` é dependência obrigatória do lb-ds.
     """
 
     @classmethod
     def setUpClass(cls):
-        if not ra.BAYES_DISPONIVEL:
-            raise unittest.SkipTest("util_est_bayesiana/baycomp não disponíveis")
         cls.ub = ra.bayes
         rng = np.random.default_rng(17)
         base = rng.normal(0, 1, 200)
@@ -941,9 +923,6 @@ def _resumo_ambiente() -> None:
     print("=" * 72)
     print("Verificação das estatísticas de realizar_avaliacoes.py")
     print("=" * 72)
-    print(f"  scikit-learn : {'disponível' if SKLEARN_OK else 'AUSENTE — testes de referência pulados'}")
-    print(f"  statsmodels  : {'disponível' if STATSMODELS_OK else 'AUSENTE — testes de referência pulados'}")
-    print(f"  baycomp      : {'disponível' if ra.BAYES_DISPONIVEL else 'AUSENTE — camada bayesiana pulada'}")
     print()
     print("Origem das estatísticas no pipeline:")
     for nome, origem in ra.dependencias().items():

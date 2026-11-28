@@ -530,7 +530,9 @@ saída à lista.
 
 ## 11. Dependências e verificação das estatísticas
 
-**Obrigatórias:** `pandas`, `numpy`, `scipy`, `pyarrow`, `scikit-learn`, `statsmodels`.
+**Obrigatórias** (todas na instalação base do lb-ds): `pandas`, `numpy`, `scipy`, `pyarrow`,
+`scikit-learn`, `statsmodels`, `baycomp` e `matplotlib`. Não há fórmulas alternativas: se uma
+delas faltar, o import falha com a instrução de instalação. Use `lbds-ambiente` para verificar.
 
 Os coeficientes com implementação consolidada em pacote são calculados por eles,
 favorecendo a replicabilidade por terceiros:
@@ -550,9 +552,9 @@ favorecendo a replicabilidade por terceiros:
 Cada relatório registra, na seção "Origem das estatísticas" do rodapé, qual
 pacote e versão calculou cada estatística.
 
-**Verificação.** `realizar_avaliacoes_teste.py` contém as definições
-operacionais (fórmulas internas) de cada estatística e verifica que coincidem
-com os pacotes usados pelo pipeline (tolerância 1e-9). Também testa
+**Verificação.** `tests/test_realizar_avaliacoes.py` implementa de forma independente as
+definições operacionais (fórmulas do livro) de cada estatística e verifica que coincidem
+com os valores dos pacotes usados pelo pipeline (tolerância 1e-9). Também testa
 propriedades analíticas conhecidas — concordância perfeita → κ = 1,
 discordâncias simétricas → McNemar p = 1, Wilson dentro de [0, 1], IC
 bootstrap contendo a estimativa pontual.
@@ -561,12 +563,7 @@ bootstrap contendo a estimativa pontual.
 pytest tests/test_realizar_avaliacoes.py      # no repositório do lb-ds
 ```
 
-**Opcional:** `matplotlib` e `lbds.core.graficos` para as figuras. Sem
-`lbds.core.graficos`, os gráficos herdados são pulados com aviso e toda a estatística
-— inclusive as figuras da validação, feitas em matplotlib puro — segue
-normalmente.
-
-**Obrigatório para a validação:** `lbds.comparacao.bayesiana` (parte do pacote) e o pacote `baycomp` — os critérios 2 e 3 do gate são bayesianos.
-Sem eles, a validação e `--bayes` abortam com mensagem explícita; a análise interna
-de um grupo (sem validação nem `--bayes`) roda sem eles.
+Os critérios 2 e 3 do gate da validação e o panorama de `--bayes` usam
+`lbds.comparacao.bayesiana` (sobre o `baycomp`); as figuras usam `lbds.core.graficos` e
+`matplotlib`.
 

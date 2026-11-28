@@ -9,7 +9,7 @@ Testes: Friedman (omnibus), Nemenyi (post-hoc / CD Diagram),
         Wilcoxon signed-rank + Holm-Bonferroni (par a par), Shapiro-Wilk (normalidade).
 Gera relatórios Markdown e Critical Difference Diagrams (PNG).
 
-Requisitos: scipy>=1.9 (wilcoxon zstatistic; fallback via norm.isf se ausente),
+Requisitos: scipy>=1.10 (wilcoxon com zstatistic),
             scikit-posthocs>=0.9 (compact_letter_display, critical_difference_diagram).
 """
 
@@ -538,12 +538,7 @@ class AnaliseEstatistica:
             try:
                 res = stats.wilcoxon(v1, v2, zero_method="wilcox", method="approx")
                 p_bruto = res.pvalue
-                z_raw = getattr(res, 'zstatistic', None)
-                if z_raw is None or not np.isfinite(z_raw):
-                    # Fallback (scipy antigo sem zstatistic): deriva |z| do p bilateral.
-                    p_seguro = max(min(p_bruto, 1.0), 1e-300)
-                    z_raw = stats.norm.isf(p_seguro / 2.0)
-                z_stat = abs(float(z_raw))
+                z_stat = abs(float(res.zstatistic))
             except (ValueError, AttributeError):
                 p_bruto = 1.0
                 z_stat = 0.0

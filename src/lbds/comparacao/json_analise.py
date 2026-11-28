@@ -46,10 +46,7 @@ def importar(modulo):
             globals()['cachetools'] = cachetools
             importados.add('cachetools')
         except ImportError as e:
-            # cachetools é opcional, mas recomendado para performance
-            print(f'⚠️  Aviso: cachetools não instalado. Instale com: pip install cachetools')
-            print(f'           Performance pode ser impactada sem cache de alinhamento de listas.')
-            globals()['cachetools'] = None
+            raise ImportError('Módulo cachetools não instalado. Reinstale o lb-ds ou use: pip install cachetools') from e
     if modulo == 'rouge_score':
         try:
             from rouge_score import rouge_scorer
@@ -192,12 +189,8 @@ def _executar_alinhamento(lista_pred: list, lista_true: list, metrica_alinhament
     textos_true = [item_to_text(item) for item in lista_true]
     
     # Calcula matriz de similaridade (pred x true)
-    try:
-        import numpy as np
-        from scipy.optimize import linear_sum_assignment
-    except ImportError:
-        # Se scipy não está disponível, retorna listas sem alinhamento
-        return (lista_pred, lista_true)
+    import numpy as np
+    from scipy.optimize import linear_sum_assignment
     
     n_pred = len(lista_pred)
     n_true = len(lista_true)

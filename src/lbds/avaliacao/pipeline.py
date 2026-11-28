@@ -108,12 +108,10 @@ Uso
     lbds-avaliar --pastas saida_01 saida_02 saida_03
     python -m lbds avaliar --grupos gpt5:llm humanos:humano
 
-Requisitos: pandas, numpy, scipy, pyarrow e ``util_est_bayesiana`` (baycomp) —
-este último é obrigatório na validação, porque os critérios 2 e 3 do gate são
-bayesianos. scikit-learn e statsmodels são usados quando presentes (com
-fallback para as fórmulas internas, verificadas em
-``realizar_avaliacoes_teste.py``); matplotlib e ``util_graficos`` só para as
-figuras (a estatística roda mesmo sem eles).
+Requisitos (todos na instalação base do lb-ds): pandas, numpy, scipy, pyarrow,
+scikit-learn, statsmodels, baycomp e matplotlib. Os coeficientes e testes com
+implementação consolidada vêm dessas bibliotecas; não há caminhos alternativos.
+Use ``lbds-ambiente`` para verificar a instalação.
 
 Autor: Luiz Anísio
 """
@@ -138,52 +136,36 @@ from scipy import stats
 
 from lbds.avaliacao import graficos as viz
 
-# Análise bayesiana: exigida pela validação (critérios 2 e 3 do gate) e pelo
-# panorama de `--bayes`; a análise interna de um grupo roda sem ela.
-try:
-    from lbds.comparacao import bayesiana as bayes
-    BAYES_DISPONIVEL = True
-except ImportError:
-    bayes = None
-    BAYES_DISPONIVEL = False
+# Análise bayesiana: critérios 2 e 3 do gate da validação e panorama de `--bayes`.
+from lbds.comparacao import bayesiana as bayes
 
 # -----------------------------------------------------------------------------
 # Bibliotecas de referência
 # -----------------------------------------------------------------------------
 # Os coeficientes e testes com implementação consolidada em pacotes amplamente
 # usados são calculados por eles, favorecendo a replicabilidade por terceiros.
-# Quando o pacote não está instalado, o cálculo cai na fórmula interna — as
-# definições operacionais estão em `realizar_avaliacoes_teste.py`, que verifica
-# que coincidem com os pacotes.
+# São dependências obrigatórias da instalação base: não há fórmulas alternativas.
+from sklearn.metrics import cohen_kappa_score
+from statsmodels.stats.multitest import multipletests
+from statsmodels.stats.proportion import proportion_confint
+from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
 
-try:
-    from sklearn.metrics import cohen_kappa_score
-    SKLEARN_DISPONIVEL = True
-except ImportError:  # fallback: (P_o − P_e)/(1 − P_e) com pesos quadráticos
-    cohen_kappa_score = None
-    SKLEARN_DISPONIVEL = False
 
-try:
-    from statsmodels.stats.multitest import multipletests
-    from statsmodels.stats.proportion import proportion_confint
-    from statsmodels.stats.inter_rater import aggregate_raters, fleiss_kappa
-    STATSMODELS_DISPONIVEL = True
-except ImportError:  # fallback: Holm step-down e Wilson em forma fechada
-    multipletests = proportion_confint = aggregate_raters = fleiss_kappa = None
-    STATSMODELS_DISPONIVEL = False
+def _versao_pacote(nome: str) -> str:
+    from importlib.metadata import version, PackageNotFoundError
+    try:
+        return version(nome)
+    except PackageNotFoundError:
+        return "?"
 
 
 def dependencias(bayes_ativo: bool = False) -> dict:
     """Origem efetiva de cada estatística nesta execução (vai ao relatório)."""
-    sk = (f"scikit-learn {__import__('sklearn').__version__}"
-          if SKLEARN_DISPONIVEL else "fórmula interna (sklearn ausente)")
-    sm = (f"statsmodels {__import__('statsmodels').__version__}"
-          if STATSMODELS_DISPONIVEL else "fórmula interna (statsmodels ausente)")
-    extra = {}
-    if BAYES_DISPONIVEL:
-        extra["Critérios 2 e 3 do gate / comparação bayesiana"] = (
-            "baycomp.CorrelatedTTest (Benavoli et al., 2017), "
-            "via util_est_bayesiana — analítico, sem amostras nem semente")
+    sk = f"scikit-learn {__import__('sklearn').__version__}"
+    sm = f"statsmodels {__import__('statsmodels').__version__}"
+    extra = {"Critérios 2 e 3 do gate / comparação bayesiana": (
+        f"baycomp {_versao_pacote('baycomp')} — CorrelatedTTest (Benavoli et al., 2017), "
+        "via lbds.comparacao.bayesiana — analítico, sem amostras nem semente")}
     return {
         "Kappa de Cohen ponderado": sk,
         "Kappa de Light (κw médio par a par)": f"média de κw de Cohen — {sk}",
@@ -627,7 +609,7 @@ def fleiss_nao_ponderado(notas: np.ndarray, categorias: list) -> dict:
     """
     notas = np.asarray(notas)
     interno = _fleiss_interno(notas, categorias)
-    if not STATSMODELS_DISPONIVEL or interno["n"] == 0:
+    if interno["n"] == 0:
         return interno
     tabela, _ = aggregate_raters(notas)
     interno["kappa"] = float(fleiss_kappa(tabela, method="fleiss"))
@@ -700,16 +682,11 @@ def cohen_ponderado(a: Iterable, b: Iterable, categorias: list) -> dict:
     p_e = float((pesos * esperado).sum())
 
     with np.errstate(invalid="ignore", divide="ignore"):
-        if SKLEARN_DISPONIVEL:
-            try:
-                kappa = float(cohen_kappa_score(a, b, labels=list(categorias),
-                                                weights="quadratic"))
-            except (ValueError, ZeroDivisionError):
-                kappa = np.nan
-        else:
-            # fórmula interna (idêntica ao sklearn com pesos quadráticos),
-            # verificada em realizar_avaliacoes_teste.py
-            kappa = np.nan if np.isclose(p_e, 1.0) else float((p_o - p_e) / (1.0 - p_e))
+        try:
+            kappa = float(cohen_kappa_score(a, b, labels=list(categorias),
+                                            weights="quadratic"))
+        except (ValueError, ZeroDivisionError):
+            kappa = np.nan
     return {"p_o": p_o, "p_e": p_e, "kappa": kappa, "n": len(a)}
 
 
@@ -797,16 +774,9 @@ def ic_wilson(sucessos: int, total: int, confianca: float = 0.95) -> tuple:
     if total == 0:
         return (np.nan, np.nan, np.nan)
     p = sucessos / total
-    if STATSMODELS_DISPONIVEL:
-        inferior, superior = proportion_confint(sucessos, total,
-                                                alpha=1 - confianca, method="wilson")
-        return (p, float(inferior), float(superior))
-    # forma fechada de Wilson (verificada em realizar_avaliacoes_teste.py)
-    z = stats.norm.ppf(1 - (1 - confianca) / 2)
-    centro = (p + z ** 2 / (2 * total)) / (1 + z ** 2 / total)
-    margem = (z / (1 + z ** 2 / total)) * np.sqrt(
-        p * (1 - p) / total + z ** 2 / (4 * total ** 2))
-    return (p, float(centro - margem), float(centro + margem))
+    inferior, superior = proportion_confint(sucessos, total,
+                                            alpha=1 - confianca, method="wilson")
+    return (p, float(inferior), float(superior))
 
 
 def correcao_holm(p_valores: Sequence[float]) -> list:
@@ -819,16 +789,7 @@ def correcao_holm(p_valores: Sequence[float]) -> list:
     if m == 0:
         return []
     limpos = [1.0 if (v is None or v != v) else float(v) for v in p_valores]
-    if STATSMODELS_DISPONIVEL:
-        return [float(v) for v in multipletests(limpos, method="holm")[1]]
-    # step-down de Holm com monotonicidade (verificado em realizar_avaliacoes_teste.py)
-    ordem = np.argsort(limpos)
-    ajustados = np.empty(m)
-    maximo = 0.0
-    for posicao, indice in enumerate(ordem):
-        maximo = max(maximo, min(1.0, (m - posicao) * limpos[indice]))
-        ajustados[indice] = maximo
-    return [float(v) for v in ajustados]
+    return [float(v) for v in multipletests(limpos, method="holm")[1]]
 
 
 def interpretar_efeito(r: float) -> str:
@@ -1672,11 +1633,6 @@ def avaliar_par(longo: pd.DataFrame, juiz: str, referencia: str,
         sub, lambda d: cohen_kappa(d["a"].astype(int), d["b"].astype(int), categorias))
 
     # critérios 2 e 3 — bayesianos (P(equivalência) contra a ROPE calibrada)
-    if not BAYES_DISPONIVEL:
-        raise RuntimeError(
-            "Os critérios 2 e 3 do gate são bayesianos e exigem o módulo "
-            "`util_est_bayesiana.py` (e o pacote `baycomp`) na mesma pasta "
-            "ou no PYTHONPATH.")
     notas = bayes.Comparacao(a.astype(float), b.astype(float),
                              rope=rope, limiar=limiar)
     bin_a, bin_b = a >= PISO_ADEQUACAO, b >= PISO_ADEQUACAO
@@ -1858,11 +1814,6 @@ def validar_juizes(resultados: dict, saida: str, escala: tuple,
     longo = montar_longo(pivos, fontes)
     juizes = [n for n in pivos if n != referencia]
 
-    if not BAYES_DISPONIVEL:
-        raise RuntimeError(
-            "A validação exige `util_est_bayesiana.py` (e o pacote `baycomp`): "
-            "os critérios 2 e 3 do gate são bayesianos "
-            "(P(equivalência) via baycomp.CorrelatedTTest).")
     cfg = config_bayes if config_bayes is not None else ConfigBayes()
 
     # ── calibração da ROPE pela divergência entre os especialistas ─────────
@@ -2896,10 +2847,8 @@ def _bloco_reprodutibilidade(contexto: dict = None) -> str:
             quando a camada bayesiana foi parametrizada (validação); None na
             análise interna sem esses dados.
     """
-    sk = (__import__("sklearn").__version__ if SKLEARN_DISPONIVEL
-          else "— (fórmula interna)")
-    sm = (__import__("statsmodels").__version__ if STATSMODELS_DISPONIVEL
-          else "— (fórmula interna)")
+    sk = __import__("sklearn").__version__
+    sm = __import__("statsmodels").__version__
     extra = []
     if contexto and contexto.get("rope") is not None:
         limiar = contexto.get("limiar")
@@ -2987,11 +2936,6 @@ def montar_config_bayes(args, erro: Callable[[str], None]) -> ConfigBayes:
     têm efeito mesmo sem ``--bayes``. A flag ``--bayes`` liga apenas a camada
     complementar (heatmaps e forest plots entre fontes e entre avaliadores).
     """
-    if args.bayes and not BAYES_DISPONIVEL:
-        erro("--bayes exige o módulo `util_est_bayesiana.py` (e o pacote `baycomp`) "
-             "na mesma pasta ou no PYTHONPATH — assim como o gate da validação, "
-             "cujos critérios 2 e 3 são bayesianos.")
-
     # o baycomp devolve só (p_esquerda, p_direita) com rope = 0: a tripla exige rope > 0
     for flag, valor in (("--bayes-rope", args.bayes_rope),
                         ("--bayes-rope-decisao", args.bayes_rope_decisao)):
