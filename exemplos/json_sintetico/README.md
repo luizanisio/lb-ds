@@ -23,6 +23,12 @@ Cada documento é um contrato curto. A extração esperada é um JSON:
 Os erros simulados são: parte omitida ou inventada, dígito trocado no valor, dia trocado na
 data, objeto resumido, tipo genérico e, no `fraco`, campos ausentes.
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/json_sintetico/exemplos.ipynb)
+
+O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os contratos fictícios, as extrações
+simuladas e executa a comparação abaixo. Ele roda direto no **Google Colab**, sem instalar nada
+localmente: a primeira célula baixa o repositório e instala o `lb-ds`.
+
 ## Passo a passo (nesta pasta)
 
 ```bash

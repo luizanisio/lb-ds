@@ -15,6 +15,12 @@ ajustado no mini experimento do projeto [`llms`](https://github.com/luizanisio/l
 | `03_juiz/` | prompt e configuração de um juiz LLM (opcional — API) |
 | `avaliacoes_sinteticas/` | ⚠️ avaliações Likert **sintéticas** para demonstrar o `lbds-avaliar` |
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/puil/exemplos.ipynb)
+
+O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os dados e executa as etapas abaixo. Ele
+roda direto no **Google Colab**, sem instalar nada localmente: a primeira célula baixa o
+repositório e instala o `lb-ds`.
+
 Todos os comandos abaixo são executados **nesta pasta**.
 
 ## 1. Extração (opcional)
