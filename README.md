@@ -31,6 +31,10 @@ pip install "lb-ds[apis-extras]"  # + SDK do Together (prefixo tg:)
 pip install "lb-ds[completo]"     # tudo acima
 ```
 
+Enquanto o pacote não estiver publicado no PyPI, instale direto do GitHub:
+`pip install git+https://github.com/luizanisio/lb-ds.git` (ou com extras, ex.:
+`pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"`).
+
 Python ≥ 3.10. Em um ambiente que já tem torch/vLLM configurados para a GPU (por exemplo, um
 ambiente de treinamento), instale **sem extras** para não alterar esse stack.
 
