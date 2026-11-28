@@ -66,9 +66,10 @@ completo = ["lb-ds[bert,vllm,apis-extras]"]
 dev = ["pytest>=8"]
 
 [project.scripts]
-lbds-comparar = "lbds.comparacao.pipeline:main"
-lbds-extrair = "lbds.extracao.batch:main"
-lbds-avaliar = "lbds.avaliacao.pipeline:main"
+lbds-comparar = "lbds._entradas:comparar"
+lbds-extrair = "lbds._entradas:extrair"
+lbds-avaliar = "lbds._entradas:avaliar"
+lbds-ambiente = "lbds._entradas:ambiente"
 
 [project.urls]
 Homepage = "https://github.com/luizanisio/lb-ds"

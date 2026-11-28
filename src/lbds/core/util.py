@@ -862,54 +862,17 @@ class UtilEnv():
     @staticmethod
     def _buscar_ascendente(pasta_inicial: str, nome: str) -> Optional[str]:
         """Procura `nome` em `pasta_inicial` e em cada pasta acima dela, até a raiz."""
-        pasta = os.path.abspath(pasta_inicial)
-        while True:
-            candidato = os.path.join(pasta, nome)
-            if os.path.isfile(candidato):
-                return candidato
-            pai = os.path.dirname(pasta)
-            if pai == pasta:
-                return None
-            pasta = pai
+        from lbds._env import buscar_ascendente
+        return buscar_ascendente(pasta_inicial, nome)
 
     @classmethod
     def localizar_env(cls, arquivo: str = '.env', pastas=None, pasta_yaml: str = None) -> Optional[str]:
-        """Localiza o arquivo .env, usando o primeiro encontrado nesta ordem:
-
-        1. `arquivo` com caminho explícito (ex.: `--env /caminho/.env`);
-        2. variável de ambiente `LBDS_ENV_FILE`;
-        3. pastas informadas em `pastas` (na ordem da lista);
-        4. busca ascendente a partir da pasta do YAML (`pasta_yaml`);
-        5. busca ascendente a partir do diretório atual;
-        6. `~/.config/lbds/.env`.
+        """Localiza o arquivo .env (ordem de busca em ``lbds._env.localizar_env``):
+        caminho explícito, LBDS_ENV_FILE, `pastas`, ascendente da pasta do YAML,
+        ascendente do diretório atual e ~/.config/lbds/.env.
         """
-        arquivo = arquivo or '.env'
-        nome = os.path.basename(arquivo) or '.env'
-        if os.path.dirname(arquivo):
-            if os.path.isfile(arquivo):
-                return os.path.abspath(arquivo)
-            print(f'⚠️ Arquivo env informado não existe: {arquivo}')
-            return None
-        env_var = os.environ.get('LBDS_ENV_FILE', '').strip()
-        if env_var:
-            if os.path.isfile(env_var):
-                return os.path.abspath(env_var)
-            print(f'⚠️ LBDS_ENV_FILE aponta para arquivo inexistente: {env_var}')
-        for pasta in (pastas or []):
-            candidato = os.path.join(pasta, nome)
-            if os.path.isfile(candidato):
-                return os.path.abspath(candidato)
-        if pasta_yaml:
-            candidato = cls._buscar_ascendente(pasta_yaml, nome)
-            if candidato:
-                return candidato
-        candidato = cls._buscar_ascendente(os.getcwd(), nome)
-        if candidato:
-            return candidato
-        candidato = os.path.join(os.path.expanduser('~'), '.config', 'lbds', nome)
-        if os.path.isfile(candidato):
-            return candidato
-        return None
+        from lbds._env import localizar_env
+        return localizar_env(arquivo=arquivo, pastas=pastas, pasta_yaml=pasta_yaml)
 
     @classmethod
     def carregar_env(cls, arquivo='.env', pastas=None, pasta_yaml: str = None, override: bool = True):

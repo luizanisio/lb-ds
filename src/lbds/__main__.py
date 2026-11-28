@@ -9,6 +9,7 @@ _SUBCOMANDOS = {
     "extrair": ("lbds.extracao.batch", "Extração em lote (APIs remotas ou vLLM local)"),
     "comparar": ("lbds.comparacao.pipeline", "Comparação de extrações e estatística"),
     "avaliar": ("lbds.avaliacao.pipeline", "Validação Likert: juiz LLM × humanos"),
+    "ambiente": ("lbds.ambiente", "Verifica pacotes, GPU e variáveis de ambiente"),
 }
 
 
@@ -32,12 +33,10 @@ def main(argv=None) -> int:
     if nome not in _SUBCOMANDOS:
         print(f"Subcomando desconhecido: {nome}\n\n{_ajuda()}", file=sys.stderr)
         return 2
-    import importlib
+    from lbds._entradas import executar
 
-    modulo = importlib.import_module(_SUBCOMANDOS[nome][0])
     sys.argv = [f"lbds {nome}"] + argv[1:]
-    resultado = modulo.main(argv[1:])
-    return resultado if isinstance(resultado, int) else 0
+    return executar(_SUBCOMANDOS[nome][0], argv[1:])
 
 
 if __name__ == "__main__":

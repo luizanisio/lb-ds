@@ -17,6 +17,7 @@ validation of LLM-as-a-judge Likert ratings against human experts (weighted κ, 
 | `lbds-extrair` | Roda um prompt sobre milhares de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAIA `oa:`) ou vLLM local, com retomada automática e saída em parquet |
 | `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
 | `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e decide se o juiz está validado |
+| `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
 
 Todas aceitam o YAML como argumento posicional ou `--config` e também rodam como
 `python -m lbds <extrair|comparar|avaliar>`.
@@ -35,7 +36,7 @@ Enquanto o pacote não estiver publicado no PyPI, instale direto do GitHub:
 
 ```bash
 pip install git+https://github.com/luizanisio/lb-ds.git
-# ou com extras, ex.:
+# (ou com extras, ex.:
 pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
 ```
 
