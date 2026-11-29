@@ -18,9 +18,10 @@ validation of LLM-as-a-judge Likert ratings against human experts (weighted κ, 
 | `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
 | `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e decide se o juiz está validado |
 | `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
+| `lbds-exemplos` | Baixa a pasta [`exemplos/`](exemplos/) do GitHub para a pasta local, sem precisar de `git clone` |
 
 Todas aceitam o YAML como argumento posicional ou `--config` e também rodam como
-`python -m lbds <extrair|comparar|avaliar>`.
+`python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>`.
 
 ## Instalação
 
@@ -66,7 +67,15 @@ versões testadas, dicas e variáveis verificadas ficam em `src/lbds/ambiente_co
 ## Passo a passo com os exemplos
 
 Os exemplos em [`exemplos/`](exemplos/) cobrem todas as etapas, e as etapas sem API rodam
-offline:
+offline. Com o pacote instalado, baixe-os sem clonar o repositório:
+
+```bash
+lbds-exemplos                      # cria ./exemplos com todos os exemplos
+lbds-exemplos meus_exemplos --exemplo summa --exemplo puil   # pasta e exemplos escolhidos
+```
+
+O comando baixa os exemplos da tag da versão instalada (`v<versão>`) e, se ela não existir,
+do ramo `main`. Não sobrescreve uma pasta com arquivos sem `--forcar`.
 
 | Exemplo | O que mostra | Colab |
 |---|---|---|
@@ -82,7 +91,7 @@ cabeçalho de cada um.
 
 
 ```bash
-git clone https://github.com/luizanisio/lb-ds && cd lb-ds/exemplos/puil
+lbds-exemplos && cd exemplos/puil     # ou: git clone https://github.com/luizanisio/lb-ds && cd lb-ds/exemplos/puil
 
 # 1. Extração (opcional: requer uma chave de API, ex.: OpenRouter, ou GPU)
 lbds-extrair 01_extrair.yaml --prompt        # só mostra o prompt montado

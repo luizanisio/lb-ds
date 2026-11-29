@@ -70,6 +70,7 @@ lbds-comparar = "lbds._entradas:comparar"
 lbds-extrair = "lbds._entradas:extrair"
 lbds-avaliar = "lbds._entradas:avaliar"
 lbds-ambiente = "lbds._entradas:ambiente"
+lbds-exemplos = "lbds._entradas:exemplos"
 
 [project.urls]
 Homepage = "https://github.com/luizanisio/lb-ds"

@@ -20,7 +20,7 @@ def _rodar(*args, cwd=None, env_extra=None):
                           text=True, timeout=300, cwd=cwd, env=env)
 
 
-@pytest.mark.parametrize("sub", ["comparar", "extrair", "avaliar", "ambiente"])
+@pytest.mark.parametrize("sub", ["comparar", "extrair", "avaliar", "ambiente", "exemplos"])
 def test_help_dos_subcomandos(sub):
     r = _rodar(sub, "--help")
     assert r.returncode == 0, r.stderr

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Despachante: ``python -m lbds <extrair|comparar|avaliar> [argumentos]``."""
+"""Despachante: ``python -m lbds <extrair|comparar|avaliar|ambiente|exemplos> [argumentos]``."""
 
 import sys
 
@@ -10,6 +10,7 @@ _SUBCOMANDOS = {
     "comparar": ("lbds.comparacao.pipeline", "Comparação de extrações e estatística"),
     "avaliar": ("lbds.avaliacao.pipeline", "Validação Likert: juiz LLM × humanos"),
     "ambiente": ("lbds.ambiente", "Verifica pacotes, GPU e variáveis de ambiente"),
+    "exemplos": ("lbds.exemplos", "Baixa a pasta de exemplos do GitHub"),
 }
 
 

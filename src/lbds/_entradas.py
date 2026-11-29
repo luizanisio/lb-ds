@@ -37,3 +37,7 @@ def avaliar():
 def ambiente():
     from lbds.ambiente import main
     sys.exit(main())
+
+
+def exemplos():
+    sys.exit(executar("lbds.exemplos"))
