@@ -1952,7 +1952,7 @@ def escrever_relatorio_grupo(r: dict, caminho: str) -> str:
     L = []
 
     L.append(f"# Análise do grupo `{grupo.nome}` ({grupo.tipo})\n")
-    L.append(f"Gerado em {datetime.now():%d/%m/%Y %H:%M} por `realizar_avaliacoes.py`.\n")
+    L.append(f"Gerado em {datetime.now():%d/%m/%Y %H:%M} por `lbds-avaliar`.\n")
     L.append("| Parâmetro | Valor |")
     L.append("|---|---|")
     L.append(f"| Tipo do grupo | {grupo.tipo} — {rot['descricao']} |")
@@ -2476,7 +2476,7 @@ def escrever_relatorio_validacao(v: dict, caminho: str) -> str:
     titulo = ("Validação do juiz LLM por concordância com a avaliação humana" if humana
               else "Concordância entre juízes LLM (ensaio metodológico)")
     L.append(f"# {titulo}\n")
-    L.append(f"Gerado em {datetime.now():%d/%m/%Y %H:%M} por `realizar_avaliacoes.py`.\n")
+    L.append(f"Gerado em {datetime.now():%d/%m/%Y %H:%M} por `lbds-avaliar`.\n")
     if not humana:
         L.append("> ⚠️ **O grupo de referência é do tipo LLM, não humano.** Este relatório é "
                  "um ensaio metodológico do pipeline: mede convergência entre juízes LLM, o "

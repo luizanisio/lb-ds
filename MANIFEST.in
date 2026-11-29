@@ -1,5 +1,9 @@
 include LICENSE README.md CITATION.cff .env.example
-recursive-include docs *.md
+recursive-include docs *.md *.png
 recursive-include exemplos *
 recursive-include tests *.py *.csv *.json *.parquet
-global-exclude __pycache__ *.py[cod] .env
+prune exemplos/*/compara
+prune exemplos/*/analise_*
+prune exemplos/puil/03_juiz/juiz_*
+prune tests/_teste_estatistica
+global-exclude __pycache__ *.py[cod] .env *.yaml.lock

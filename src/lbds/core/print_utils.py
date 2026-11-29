@@ -630,7 +630,7 @@ def print_log_cores(msg: str, grupo: str = '', pausa_debug: float = 0, somente_d
         print_log_cores('Processamento OK: 150 registros, 3 erros encontrados')
         # OK em verde, 150 em verde, erros em vermelho
     """
-    _debug = UtilEnv.debug() or str(grupo).lower()=='debug'
+    _debug = is_debug(grupo)
     if somente_debug and not _debug:
         return
     # Aplicar colorização automática
@@ -646,7 +646,7 @@ def print_log_cores(msg: str, grupo: str = '', pausa_debug: float = 0, somente_d
     print(f"{prefixo}>> {resultado}", flush=True)
     
     if pausa_debug:
-        UtilEnv.pausa_debug(pausa_debug)
+        pausa_se_debug(segundos=pausa_debug, grupo=grupo)
 
 def print_progress_cores(msg: str, grupo: str = '', valor: int = None, total: int = None, pausa_debug: float = 0, barra_progresso: bool = True, inline: bool = None):
     """
@@ -723,7 +723,7 @@ def print_progress_cores(msg: str, grupo: str = '', valor: int = None, total: in
         print(f"\r{prefixo}>> {resultado}", end='', flush=True)
     
     if pausa_debug:
-        UtilEnv.pausa_debug(pausa_debug)
+        pausa_se_debug(segundos=pausa_debug, grupo=grupo)
 
 def testes():
     """Função para executar testes simples do tipo passa e raise para serem chamados na compilação do pacote."""

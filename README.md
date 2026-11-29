@@ -18,7 +18,7 @@ human experts (weighted κ, calibrated ROPE).*
 
 | Etapa | Ferramenta | Para quê |
 |---|---|---|
-| 1 | 📥 `lbds-extrair` | Aplica um prompt em lote sobre conjuntos de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAI `oa:`) ou vLLM local, com retomada automática e saída em parquet |
+| 1 | 📥 `lbds-extrair` | Aplica um prompt em lote sobre conjuntos de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAIA `oa:`) ou vLLM local, com retomada automática e saída em parquet |
 | 2 | 📊 `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
 | 3 | ⚖️ `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e verifica os critérios de validação do juiz |
 
@@ -30,21 +30,11 @@ human experts (weighted κ, calibrated ROPE).*
 | Comando | Para quê |
 |---|---|
 | 🩺 `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
-| 📦 `lbds-exemplos` | Copia a pasta [`exemplos/`](exemplos/) do GitHub para um diretório local, sem precisar clonar o repositório |
+| 📦 `lbds-exemplos` | Copia a pasta [`exemplos/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/) do GitHub para um diretório local, sem precisar clonar o repositório |
 
 Todas também rodam como `python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>`.
 
 ## ⚙️ Instalação
-
-Enquanto o pacote não estiver publicado no PyPI, instale diretamente do GitHub:
-
-```bash
-pip install git+https://github.com/luizanisio/lb-ds.git
-# Com extras (ex.: métricas neurais BERTScore/SBERT):
-pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
-```
-
-Após a publicação no PyPI (mesmos extras disponíveis):
 
 ```bash
 pip install lb-ds                 # base leve, sem PyTorch: APIs remotas (OpenRouter etc.), ROUGE/Levenshtein, estatística
@@ -54,10 +44,18 @@ pip install "lb-ds[apis-extras]"  # + SDK do Together (prefixo tg:)
 pip install "lb-ds[completo]"     # todos os extras acima
 ```
 
+Versão de desenvolvimento (direto do GitHub):
+
+```bash
+pip install git+https://github.com/luizanisio/lb-ds.git
+# Com extras (ex.: métricas neurais BERTScore/SBERT):
+pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
+```
+
 Python ≥ 3.10. Em um ambiente que já tem torch/vLLM configurados para a GPU (por exemplo, um
 ambiente de treinamento), instale **sem extras** para não alterar esse stack.
 
-Execução pontual sem instalação fixa (modo base, após publicação no PyPI): `uvx --from lb-ds lbds-comparar config.yaml`.
+Execução pontual sem instalação fixa (modo base): `uvx --from lb-ds lbds-comparar config.yaml`.
 
 ### Verificando o ambiente
 
@@ -79,7 +77,7 @@ versões testadas, dicas e variáveis verificadas ficam em `src/lbds/ambiente_co
 
 ## 📂 Exemplos
 
-Os exemplos em [`exemplos/`](exemplos/) (veja o índice em [`exemplos/README.md`](exemplos/README.md)) cobrem todas as etapas, e as etapas sem API rodam
+Os exemplos em [`exemplos/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/) (veja o índice em [`exemplos/README.md`](https://github.com/luizanisio/lb-ds/blob/main/exemplos/README.md)) cobrem todas as etapas, e as etapas sem API rodam
 offline. Com o pacote instalado, baixe-os sem clonar o repositório:
 
 ```bash
@@ -92,10 +90,10 @@ do ramo `main`. Não sobrescreve uma pasta com arquivos sem `--forcar`.
 
 | Exemplo | O que mostra | Colab |
 |---|---|---|
-| [`exemplos/puil/`](exemplos/puil/) | respostas em **texto livre** de 3 modelos ajustados, comparação com o gabarito, juiz LLM e validação do juiz (avaliações sintéticas) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/puil/exemplos.ipynb) |
-| [`exemplos/json_sintetico/`](exemplos/json_sintetico/) | extração de **JSON estruturado** (contratos fictícios), com métrica escolhida por campo | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/json_sintetico/exemplos.ipynb) |
-| [`exemplos/summa/`](exemplos/summa/) | 20 acórdãos reais do STJ (sem dados pessoais de partes): **calibração da ROPE por réplicas** de treino e comparação entre protocolos com a ROPE calibrada | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/summa/exemplos.ipynb) |
-| [`exemplos/scripts/`](exemplos/scripts/) | **métricas neurais** (BERTScore e SBERT) em textos e JSONs, comparadas ao ROUGE; requer o extra `[bert]` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/scripts/exemplos.ipynb) |
+| [`exemplos/puil/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/puil/) | respostas em **texto livre** de 3 modelos ajustados, comparação com o gabarito, juiz LLM e validação do juiz (avaliações sintéticas) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/puil/exemplos.ipynb) |
+| [`exemplos/json_sintetico/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/json_sintetico/) | extração de **JSON estruturado** (contratos fictícios), com métrica escolhida por campo | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/json_sintetico/exemplos.ipynb) |
+| [`exemplos/summa/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/summa/) | 20 acórdãos reais do STJ (sem dados pessoais de partes): **calibração da ROPE por réplicas** de treino e comparação entre protocolos com a ROPE calibrada | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/summa/exemplos.ipynb) |
+| [`exemplos/scripts/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/scripts/) | **métricas neurais** (BERTScore e SBERT) em textos e JSONs, comparadas ao ROUGE; requer o extra `[bert]` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/scripts/exemplos.ipynb) |
 
 Cada pasta contém um `exemplos.ipynb` que apresenta os dados e executa as etapas, podendo ser
 executado localmente ou no Google Colab (a primeira célula baixa o repositório e instala o pacote).
@@ -132,27 +130,27 @@ lbds-comparar --init minha_comparacao.yaml --formato pasta   # entradas em pasta
 
 ## Configuração
 
-- **Chaves de API e caches**: arquivo `.env` (modelo em [`.env.example`](.env.example)), procurado
+- **Chaves de API e caches**: arquivo `.env` (modelo em [`.env.example`](https://github.com/luizanisio/lb-ds/blob/main/.env.example)), procurado
   nesta ordem: `--env ARQUIVO`, variável `LBDS_ENV_FILE`, a pasta do YAML e as acima dela, o
   diretório atual e os acima dele, `~/.config/lbds/.env`. Os valores do `.env` sobrescrevem
   variáveis de mesmo nome já exportadas no ambiente.
 - **Caminhos**: relativos à pasta do YAML. `misc.pastas_base` aceita uma lista de pastas
   alternativas (a primeira que existir é usada), o que permite usar um mesmo YAML em várias
   máquinas.
-- **Formatos de entrada e saída**: [`docs/formatos_e_yaml.md`](docs/formatos_e_yaml.md).
+- **Formatos de entrada e saída**: [`docs/formatos_e_yaml.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/formatos_e_yaml.md).
 
 ## 📚 Documentação
 
-Índice com exemplos de figuras e resumo das estatísticas: [`docs/README.md`](docs/README.md).
+Índice com exemplos de figuras e resumo das estatísticas: [`docs/README.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/README.md).
 
 | Documento | Conteúdo |
 |---|---|
-| [`docs/formatos_e_yaml.md`](docs/formatos_e_yaml.md) | contrato de dados de cada ferramenta e regras comuns |
-| [`docs/comparar_extracoes.md`](docs/comparar_extracoes.md) | comparação, métricas, estatística frequentista e bayesiana |
-| [`docs/realizar_avaliacoes.md`](docs/realizar_avaliacoes.md) | validação Likert: grupos, gate, ROPE calibrada, saídas |
-| [`docs/regras_campos_vazios.md`](docs/regras_campos_vazios.md) | como campos vazios ou ausentes são pontuados |
-| [`docs/util_bertscore.md`](docs/util_bertscore.md) | BERTScore com cache e janela deslizante |
-| [`docs/util_est_bayesiana_heatmap.md`](docs/util_est_bayesiana_heatmap.md) | leitura dos heatmaps bayesianos |
+| [`docs/formatos_e_yaml.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/formatos_e_yaml.md) | contrato de dados de cada ferramenta e regras comuns |
+| [`docs/comparar_extracoes.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/comparar_extracoes.md) | comparação, métricas, estatística frequentista e bayesiana |
+| [`docs/realizar_avaliacoes.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/realizar_avaliacoes.md) | validação Likert: grupos, gate, ROPE calibrada, saídas |
+| [`docs/regras_campos_vazios.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/regras_campos_vazios.md) | como campos vazios ou ausentes são pontuados |
+| [`docs/util_bertscore.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/util_bertscore.md) | BERTScore com cache e janela deslizante |
+| [`docs/util_est_bayesiana_heatmap.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/util_est_bayesiana_heatmap.md) | leitura dos heatmaps bayesianos |
 
 ## Uso como biblioteca
 
@@ -184,11 +182,11 @@ e avaliação.
 
 ## Citação
 
-Veja [`CITATION.cff`](CITATION.cff).
+Veja [`CITATION.cff`](https://github.com/luizanisio/lb-ds/blob/main/CITATION.cff).
 
 ## Licença
 
-MIT — veja [`LICENSE`](LICENSE).
+MIT — veja [`LICENSE`](https://github.com/luizanisio/lb-ds/blob/main/LICENSE).
 
 ## Desenvolvimento e uso de IA
 

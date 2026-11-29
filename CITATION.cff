@@ -4,7 +4,7 @@ title: "lb-ds: extração estruturada em lote com LLMs, comparação multi-métr
 type: software
 authors:
   - given-names: "Luiz Anísio"
-    family-names: "Vieira"
+    family-names: "Vieira Batitucci"
 version: "0.1.0"
 license: MIT
 repository-code: "https://github.com/luizanisio/lb-ds"
