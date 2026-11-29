@@ -18,7 +18,6 @@ execucao:
   teste_rapido: false
   gerar_graficos: true
   llm_as_a_judge: false
-  analise_estatistica: true
   ignorar_erro_extracao: true
 
 # Estatística frequentista (Friedman, Nemenyi, Wilcoxon + Holm) e bayesiana (baycomp/ROPE)
@@ -36,7 +35,6 @@ estatistica:
 modelo_base:
   arquivo: "./dados/saida_puil.csv"
   rotulo: "Gabarito"
-  familia: "Humano"
   campos_parquet:
     id: "id"
     resposta: "completion"
@@ -45,13 +43,10 @@ modelo_base:
 modelos_comparacao:
   - arquivo: "./saidas/saida_puil_full.parquet"
     rotulo: "full"
-    familia: "Qwen2.5-1.5B"
   - arquivo: "./saidas/saida_puil_lora.parquet"
     rotulo: "lora"
-    familia: "Qwen2.5-1.5B"
   - arquivo: "./saidas/saida_puil_lora_etapas.parquet"
     rotulo: "etapas"
-    familia: "Qwen2.5-1.5B"
 
 configuracao_comparacao:
   padronizar_simbolos: true

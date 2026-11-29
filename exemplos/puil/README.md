@@ -17,9 +17,9 @@ ajustado no mini experimento do projeto [`llms`](https://github.com/luizanisio/l
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/puil/exemplos.ipynb)
 
-O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os dados e executa as etapas abaixo. Ele
-roda direto no **Google Colab**, sem instalar nada localmente: a primeira célula baixa o
-repositório e instala o `lb-ds`.
+O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os dados e executa as etapas abaixo; pode ser
+executado localmente ou no **Google Colab** (a primeira célula baixa o repositório e instala o
+`lb-ds`).
 
 Todos os comandos abaixo são executados **nesta pasta**.
 
@@ -78,3 +78,5 @@ O relatório `analise_avaliacoes/validacao.md` mostra os três desfechos possív
 
 A ROPE é calibrada pela divergência entre os próprios especialistas humanos. Veja
 [`docs/realizar_avaliacoes.md`](../../docs/realizar_avaliacoes.md) para os critérios.
+
+← [Voltar ao índice de exemplos](../README.md)

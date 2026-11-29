@@ -1,50 +1,63 @@
 # lb-ds
 
-**Extração estruturada em lote com LLMs, comparação multi-métrica de extrações e validação
-de juízes LLM contra avaliadores humanos.**
+Pacote de apoio a experimentos com LLMs voltado para extração estruturada em lote,
+comparação multi-métrica de extrações contra um gabarito e validação de juízes LLM
+frente a avaliadores humanos.
 
-> Esse pacote é parte de um experimento de mestrado em fase de finalização. Os códigos utilizados no treinamento do experimento se encontram no repositório [`llms`](https://github.com/luizanisio/llms).
+> Este pacote faz parte de um experimento de mestrado em fase de finalização. Os códigos utilizados no treinamento dos modelos encontram-se no repositório [`llms`](https://github.com/luizanisio/llms).
 
-*Batch structured extraction with LLMs (remote APIs or local vLLM), multi-metric comparison
-of JSON/text extractions against a reference (ROUGE, Levenshtein, BERTScore, SBERT) with
-frequentist and Bayesian statistics (Friedman/Nemenyi, Wilcoxon-Holm, baycomp/ROPE), and
-validation of LLM-as-a-judge Likert ratings against human experts (weighted κ, calibrated ROPE).*
+*Research package for batch structured extraction with LLMs (remote APIs or local vLLM),
+multi-metric comparison of JSON/text extractions against a reference (ROUGE, Levenshtein,
+BERTScore, SBERT) with frequentist and Bayesian statistics (Friedman/Nemenyi,
+Wilcoxon-Holm, baycomp/ROPE), and validation of LLM-as-a-judge Likert ratings against
+human experts (weighted κ, calibrated ROPE).*
 
-> This package is part of a master's experiment in the final phase. The code used to train the experiment can be found in the [`llms`](https://github.com/luizanisio/llms) repository.
+> *Developed as part of a master's thesis experiment in its final stage. The training code is available in the [`llms`](https://github.com/luizanisio/llms) repository.*
 
-| Ferramenta | Para quê |
+**🧪 Pipeline de pesquisa**
+
+| Etapa | Ferramenta | Para quê |
+|---|---|---|
+| 1 | 📥 `lbds-extrair` | Aplica um prompt em lote sobre conjuntos de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAI `oa:`) ou vLLM local, com retomada automática e saída em parquet |
+| 2 | 📊 `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
+| 3 | ⚖️ `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e verifica os critérios de validação do juiz |
+
+`lbds-extrair` e `lbds-comparar` recebem o YAML como argumento posicional ou `--config`;
+`lbds-avaliar` é configurado por parâmetros de linha de comando.
+
+**🛠️ Ambiente e exemplos**
+
+| Comando | Para quê |
 |---|---|
-| `lbds-extrair` | Roda um prompt sobre milhares de documentos via API remota (OpenRouter `or:`, Together `tg:`, Maritaca `mt:`, servidor vLLM/compatível com OpenAI `vl:`, OpenAIA `oa:`) ou vLLM local, com retomada automática e saída em parquet |
-| `lbds-comparar` | Compara as extrações de vários modelos com um gabarito, campo a campo e com métricas diferentes por campo; gera planilha, gráficos, estatística frequentista e bayesiana e divisões de treino por dificuldade |
-| `lbds-avaliar` | Consolida avaliações Likert (1–4) de grupos de avaliadores (rodadas de um juiz LLM ou especialistas humanos) e decide se o juiz está validado |
-| `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
-| `lbds-exemplos` | Baixa a pasta [`exemplos/`](exemplos/) do GitHub para a pasta local, sem precisar de `git clone` |
+| 🩺 `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
+| 📦 `lbds-exemplos` | Copia a pasta [`exemplos/`](exemplos/) do GitHub para um diretório local, sem precisar clonar o repositório |
 
-Todas aceitam o YAML como argumento posicional ou `--config` e também rodam como
-`python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>`.
+Todas também rodam como `python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>`.
 
-## Instalação
+## ⚙️ Instalação
+
+Enquanto o pacote não estiver publicado no PyPI, instale diretamente do GitHub:
+
+```bash
+pip install git+https://github.com/luizanisio/lb-ds.git
+# Com extras (ex.: métricas neurais BERTScore/SBERT):
+pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
+```
+
+Após a publicação no PyPI (mesmos extras disponíveis):
 
 ```bash
 pip install lb-ds                 # base leve, sem PyTorch: APIs remotas (OpenRouter etc.), ROUGE/Levenshtein, estatística
 pip install "lb-ds[bert]"         # + BERTScore e SBERT (instala torch/transformers)
 pip install "lb-ds[vllm]"         # + extração local em GPU com vLLM
 pip install "lb-ds[apis-extras]"  # + SDK do Together (prefixo tg:)
-pip install "lb-ds[completo]"     # tudo acima
-```
-
-Enquanto o pacote não estiver publicado no PyPI, instale direto do GitHub:
-
-```bash
-pip install git+https://github.com/luizanisio/lb-ds.git
-# (ou com extras, ex.:
-pip install "lb-ds[bert] @ git+https://github.com/luizanisio/lb-ds.git"
+pip install "lb-ds[completo]"     # todos os extras acima
 ```
 
 Python ≥ 3.10. Em um ambiente que já tem torch/vLLM configurados para a GPU (por exemplo, um
 ambiente de treinamento), instale **sem extras** para não alterar esse stack.
 
-Sem instalar (modo base): `uvx --from lb-ds lbds-comparar config.yaml`.
+Execução pontual sem instalação fixa (modo base, após publicação no PyPI): `uvx --from lb-ds lbds-comparar config.yaml`.
 
 ### Verificando o ambiente
 
@@ -64,9 +77,9 @@ o `lbds-ambiente`.
 Para incluir um pacote ou mudar uma versão mínima, edite só o `pyproject.toml`. Nomes de import,
 versões testadas, dicas e variáveis verificadas ficam em `src/lbds/ambiente_config.py`.
 
-## Passo a passo com os exemplos
+## 📂 Exemplos
 
-Os exemplos em [`exemplos/`](exemplos/) cobrem todas as etapas, e as etapas sem API rodam
+Os exemplos em [`exemplos/`](exemplos/) (veja o índice em [`exemplos/README.md`](exemplos/README.md)) cobrem todas as etapas, e as etapas sem API rodam
 offline. Com o pacote instalado, baixe-os sem clonar o repositório:
 
 ```bash
@@ -84,10 +97,10 @@ do ramo `main`. Não sobrescreve uma pasta com arquivos sem `--forcar`.
 | [`exemplos/summa/`](exemplos/summa/) | 20 acórdãos reais do STJ (sem dados pessoais de partes): **calibração da ROPE por réplicas** de treino e comparação entre protocolos com a ROPE calibrada | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/summa/exemplos.ipynb) |
 | [`exemplos/scripts/`](exemplos/scripts/) | **métricas neurais** (BERTScore e SBERT) em textos e JSONs, comparadas ao ROUGE; requer o extra `[bert]` | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/scripts/exemplos.ipynb) |
 
-Cada pasta tem um `exemplos.ipynb` que apresenta os dados e executa as etapas, e que abre direto
-no Google Colab (a primeira célula baixa o repositório e instala o pacote). Os notebooks são só
-exemplos visuais: na máquina local, os mesmos passos rodam pela linha de comando indicada no
-cabeçalho de cada um.
+Cada pasta contém um `exemplos.ipynb` que apresenta os dados e executa as etapas, podendo ser
+executado localmente ou no Google Colab (a primeira célula baixa o repositório e instala o pacote).
+Os notebooks servem como roteiro visual: em uso local ou em lote, os mesmos passos rodam pela
+linha de comando indicada em cada exemplo.
 
 
 ```bash
@@ -109,7 +122,7 @@ lbds-avaliar --base avaliacoes_sinteticas \
     --grupos preciso:llm juiz:llm leniente:llm humanos:humano --bayes --saida analise_avaliacoes
 ```
 
-Para começar um projeto novo, gere YAMLs comentados:
+Para iniciar uma nova configuração, é possível gerar arquivos YAML comentados:
 
 ```bash
 lbds-extrair --init minha_extracao.yaml
@@ -128,7 +141,9 @@ lbds-comparar --init minha_comparacao.yaml --formato pasta   # entradas em pasta
   máquinas.
 - **Formatos de entrada e saída**: [`docs/formatos_e_yaml.md`](docs/formatos_e_yaml.md).
 
-## Documentação
+## 📚 Documentação
+
+Índice com exemplos de figuras e resumo das estatísticas: [`docs/README.md`](docs/README.md).
 
 | Documento | Conteúdo |
 |---|---|
@@ -152,7 +167,7 @@ Importar os módulos não carrega torch nem vLLM. As dependências pesadas só s
 quando uma métrica neural ou o motor vLLM é usado, e a mensagem de erro indica o extra que
 falta instalar.
 
-## Reprodutibilidade
+## 🔁 Reprodutibilidade
 
 - Cada execução registra a versão do lb-ds (e o commit, quando instalado de um clone).
 - Para reproduzir resultados publicados, fixe a versão exata: `lb-ds==X.Y.Z`.
@@ -174,3 +189,15 @@ Veja [`CITATION.cff`](CITATION.cff).
 ## Licença
 
 MIT — veja [`LICENSE`](LICENSE).
+
+## Desenvolvimento e uso de IA
+
+Este pacote foi concebido e desenvolvido pelo autor ao longo de 2025 e 2026. Modelos de
+fronteira de IA generativa foram empregados como ferramenta auxiliar para revisar, refinar
+e contribuir para a estabilidade e a consistência do código e da documentação, especialmente
+nas etapas finais antes da publicação.
+
+*This package was designed and developed by the author across 2025 and 2026. Frontier
+generative AI models were used as an auxiliary tool to review, refine, and support the
+stability and consistency of the code and documentation, particularly in the final stages
+prior to publication.*

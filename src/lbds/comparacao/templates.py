@@ -3,7 +3,7 @@
 Templates de YAML para o lbds-comparar, com explicações detalhadas.
 
 Este arquivo contém exemplos comentados das configurações possíveis,
-incluindo o uso de .parquet como entrada e o formato legado com pastas de JSONs.
+com entrada em tabelas (.parquet/.csv) ou em pastas de JSONs.
 
 Uso:
     from lbds.comparacao.templates import YAML_EXEMPLO_COMPARACAO
@@ -35,8 +35,8 @@ misc:
 # ---- Configuração Global de Saída ----
 saida:
   pasta: "./compara/analises_comparacao"        # Pasta raiz para relatórios, gráficos e planilhas
-  pasta_parquet: "./compara/"                    # (Obrigatório com .parquet) Pasta base para extração dos JSONs
-                                                 # Os JSONs serão extraídos em: <pasta_parquet>/<nome_parquet_sem_ext>/
+  pasta_extracao: "./compara/"                   # (Obrigatório com .parquet/.csv) Pasta base para extração dos JSONs
+                                                 # Os JSONs serão extraídos em: <pasta_extracao>/<nome_arquivo_sem_ext>/
   arquivo_base: "comparacao_resultados"          # Nome base dos arquivos de saída (.xlsx, .csv)
   linguagem_graficos: "en"                       # "pt" ou "en" para legendas dos gráficos
 
@@ -45,7 +45,6 @@ execucao:
   max_workers: 10                                # Número de threads para processamento paralelo
   teste_rapido: false                            # true = pula BERTScore/SBERT (move campos para ROUGE-L)
   llm_as_a_judge: false                          # Executa avaliação LLM-as-a-Judge (requer API)
-  analise_estatistica: true                      # Gera relatório estatístico
   ignorar_erro_extracao: true                    # true = ignora documentos com erro nos cálculos de métricas
   divisao:
     treino: 0.70                                 # Proporção para treino
@@ -57,14 +56,12 @@ execucao:
 modelo_base:
   arquivo: "./saida/saida_modelo_base.parquet"   # Caminho do arquivo .parquet
   rotulo: "ModeloBase"                           # Rótulo para identificação nos relatórios
-  familia: "Modelo-Base"                         # Nome da família do modelo
 
 # ---- Modelos Comparados ----
 modelos_comparacao:
   - arquivo: "./saida/saida_modelo_a.parquet"    # Entrada via .parquet
     rotulo: "ModeloA"
     alias: "A"                                   # (Opcional) Rótulo curto para gráficos de custo-eficiência
-    familia: "Modelo-A"
     baseline: true                                # (Opcional, padrão: false) Se true, plotado como linha
                                                   #   horizontal de referência nos gráficos de custo-eficiência.
                                                   #   Use para modelos sem treinamento (ex: zero-shot).
@@ -72,7 +69,6 @@ modelos_comparacao:
   - arquivo: "./saida/saida_modelo_b.parquet"
     rotulo: "ModeloB"
     alias: "B"                                   # (Opcional) Se não definido, usa 'rotulo' nos gráficos
-    familia: "Modelo-B"
     pasta_treinamento: "treinos/modelo_b"         # (Opcional) Pasta com training_metrics.jsonl para gráficos
                                                   #   de treinamento (eval_loss) e custo-eficiência (tokens vs F1)
     # ativo: false                               # Descomente para desabilitar este modelo
@@ -138,19 +134,21 @@ configuracao_comparacao:
 # Gera bayesiana/analise_bayesiana.md, heatmaps e varreduras de sensibilidade.
 # Configuração unificada de estatísticas — bayesiana e frequentista compartilham
 # os mesmos recortes (protocolos), gerando análises segmentadas por cenário.
-# Cada escala usa o teste do baycomp adequado: Likert (ordinal) -> SignTest;
-# metricas automaticas (continuas) -> CorrelatedTTest.
-# Remova o bloco para desligar ambas as etapas por completo.
+# As duas escalas (Likert e métricas automáticas) usam o baycomp.CorrelatedTTest.
+# Sem o bloco, roda só a frequentista; use frequentista: false para desligá-la.
 estatistica:
   bayesiana: true                  # Ativa a camada bayesiana (heatmaps, ROPE, relatório)
   frequentista: true               # Ativa a camada frequentista (Friedman, Wilcoxon, CD Diagram)
-  limiar: 0.80                   # Probabilidade mínima p/ classificar uma célula do heatmap
-  rope_likert: 0.5               # (Opcional) Margem sobre as NOTAS. Na escala Likert inteira,
-                                 #   0,5 significa exatamente "notas iguais" — não é margem
-                                 #   arbitrada, é a tradução da escala. Deve ser > 0: com ROPE
-                                 #   zero o baycomp não devolve a probabilidade de equivalência.
+  limiar: 0.95                   # Limiar único: probabilidade mínima para classificar uma
+                                 #   célula do heatmap e para os vereditos
+  rope_likert: 0.1139            # Margem sobre as NOTAS do juiz LLM (valor ilustrativo).
+                                 #   Copie o valor calibrado da seção "Calibração da ROPE"
+                                 #   do validacao.md gerado pelo lbds-avaliar. Deve ser > 0;
+                                 #   sem ela, a seção da Likert é omitida com aviso.
   incluir_base: false            # true = inclui o modelo base na matriz da Likert
                                  #   (ignorado quando 'protocolos' abaixo é usado)
+  calibracao_rope: false         # true = bateria de réplicas do mesmo protocolo: o modelo base
+                                 #   fica de fora e a ROPE sugerida sai em estatisticas/00_rope_sugerido.md
 
   # (Opcional) Recorte(s) E ORDEM dos protocolos comparados. Aceita o alias
   # (o que aparece nas figuras) ou o rótulo. Filtrar aqui NÃO exige refazer a
@@ -160,6 +158,9 @@ estatistica:
   #              da Likert e das métricas automáticas possam ser lidos lado a lado
   # Omitido = todos os modelos ativos, na ordem do YAML.
   # Use "TODOS" como valor para incluir automaticamente todos os modelos ativos.
+  # "*" é o professor virtual ★Prof (escore 1,0 = concordância perfeita com o modelo
+  #   base) nas métricas automáticas; sem recorte ou com "TODOS" ele entra sozinho
+  #   (exceto com calibracao_rope: true).
   #
   # Forma 1 — lista simples: um recorte único, arquivos sem prefixo.
   # protocolos: ["A", "B", "D1", "D2"]
@@ -175,21 +176,22 @@ estatistica:
   # Métricas automáticas: seção COMPLEMENTAR. Medem similaridade com o modelo base,
   # ou seja fidelidade de destilação — NÃO qualidade. Servem como triangulação.
   metricas_automaticas:
-    rope: 0.01                   # OBRIGATÓRIA (> 0). Margem sobre os ESCORES BRUTOS:
-                                 #   |x - y| <= rope conta como empate. Com escores
-                                 #   comprimidos é a ROPE que determina o resultado,
-                                 #   por isso a varredura de sensibilidade é obrigatória.
-    rope_sensibilidade: [0.005, 0.01, 0.02]   # (Opcional) padrão: rope/2, rope, 2*rope
+    rope: 0.01                   # OBRIGATÓRIA (> 0). Margem sobre a diferença MÉDIA dos
+                                 #   escores pareados. Com escores
+                                 #   comprimidos é a ROPE que determina o resultado;
+                                 #   a varredura de sensibilidade (rope/2, rope, 2*rope) é automática.
+    # rope_por_campo:            # (Opcional) ROPE própria por campo; sobrepõe a 'rope'
+    #   Resumo: 0.02
     campos: ["(global)"]         # Mesmos nomes usados em configuracao_comparacao.campos
     metricas: [bertscore]        # bertscore, rouge_l, rouge_1, rouge_2, levenshtein, sbert_*
 '''
 
 # =============================================================================
-# Exemplo com entrada via pasta de JSONs (formato legado)
+# Exemplo com entrada via pasta de JSONs
 # =============================================================================
 YAML_EXEMPLO_PASTA = '''
-# Configuração usando diretórios de JSONs soltos (formato legado).
-# Neste modo, NÃO é necessário definir 'pasta_parquet' nem 'campos_parquet'.
+# Configuração usando diretórios de JSONs (um {id}.json por documento).
+# Neste modo, NÃO é necessário definir 'pasta_extracao' nem 'campos_parquet'.
 
 #| =========================================================================
 #| MISCELÂNEA
@@ -225,19 +227,16 @@ execucao:
 modelo_base:
   pasta: "./extraidos/modelo_base/"              # Diretório com {id}.json, {id}.tokens.json, etc.
   rotulo: "ModeloBase"
-  familia: "Modelo-Base"
 
 modelos_comparacao:
   - pasta: "./extraidos/modelo_a/"
     rotulo: "ModeloA"
     alias: "A"                                   # (Opcional) Rótulo curto para gráficos de custo-eficiência
-    familia: "Modelo-A"
     baseline: true                                # (Opcional) Modelo de referência (linha horizontal nos gráficos)
 
   - pasta: "./extraidos/modelo_b/"
     rotulo: "ModeloB"
     alias: "B"                                   # (Opcional) Se não definido, usa 'rotulo' nos gráficos
-    familia: "Modelo-B"
     pasta_treinamento: "treinos/modelo_b"         # (Opcional) Pasta com training_metrics.jsonl
 
 configuracao_comparacao:

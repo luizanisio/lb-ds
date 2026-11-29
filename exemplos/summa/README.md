@@ -26,8 +26,8 @@ doutrina e conceitos, e resumo) feita por cinco fontes:
 
 O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os conjuntos (professor, réplicas de
 calibração e protocolo b), a estrutura das extrações e a anonimização, e executa as duas etapas
-abaixo. Ele roda direto no **Google Colab**, sem instalar nada localmente: a primeira célula baixa o
-repositório e instala o `lb-ds`.
+abaixo; pode ser executado localmente ou no **Google Colab** (a primeira célula baixa o
+repositório e instala o `lb-ds`).
 
 ## Por que réplicas?
 
@@ -88,3 +88,5 @@ réplicas passam a sair equivalentes por construção e os pares b × d1* ficam 
 
 Com `pip install "lb-ds[bert]"`, descomente as métricas `bertscore`/`sbert_medio` nos dois YAMLs
 para usar o desenho de métricas do experimento original (modelo jurídico `stjiris`, ~1,3 GB).
+
+← [Voltar ao índice de exemplos](../README.md)

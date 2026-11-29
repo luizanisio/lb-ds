@@ -85,7 +85,7 @@ _YAML_EXEMPLO = """\
 
 # --- Miscelânea ---
 # pastas_base: lista de diretórios base (opcional); o primeiro que existir é concatenado com os caminhos
-#   relativos de arquivos e pastas. Se nenhum existir, usa a pasta deste YAML. (pasta_base: "..." também é aceito)
+#   relativos de arquivos e pastas. Se nenhum existir, usa a pasta deste YAML.
 # pastas_modelos: lista de pastas alternativas (opcional) onde o modelo base e o LoRA serão buscados de forma independente.
 #   A ordem de busca é: 1) Caminho exato/fornecido, 2) Relativo ao diretório deste YAML, 3) Pastas nesta lista, 4) pastas_base.
 misc:

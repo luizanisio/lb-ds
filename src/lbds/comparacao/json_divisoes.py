@@ -15,13 +15,14 @@ Utiliza os resultados de F1 score das análises globais feitas como base para a 
 Cria uma tabela (em csv) com os seguintes campos:
 - id do documento
 - nome_modelo
-- família do modelo (se disponível, ou nulo)
+- chaves, chaves_peso, token_total e token_output (quando disponíveis)
 - métricas dinâmicas de F1 ((global)_*_F1 e (estrutura)_*_F1)
 - dificuldade (fácil, médio, difícil)
 - dificuldade_int (valor de 1 a 10 calculado com 1- normalização da soma das pontuações)
 - alvo (treino, teste, validação)
 
-Para cada rótulo de dificuldade, separa os documentos em treino, teste e validação com proporção de 70%, 20% e 10% respectivamente.
+Para cada rótulo de dificuldade, separa os documentos em treino, teste e validação nas proporções
+de `execucao.divisao` do YAML (padrão: 70%, 20% e 10%).
 Grava a tabela csv na pasta do modelo, ordenada pela pontuação mais baixa (fácil) para a mais alta (difícil).
 Considera a pasta jsons criada pela classe JsonAnaliseDataFrame.
 Cria uma pasta "divisoes" dentro da pasta de análises
@@ -156,9 +157,8 @@ class UtilJsonDivisoes:
                         modelos_dados[nome_modelo] = []
                     
                     linha_modelo = {
-                        'id': id_doc, 
+                        'id': id_doc,
                         'nome_modelo': nome_modelo,
-                        'familia_modelo': None # Familia não está presente nos JSONs da análise
                     }
                     
                     # Extrai as métricas de interesse (terminadas em _F1) para salvar e calcular
@@ -337,15 +337,15 @@ class UtilJsonDivisoes:
         # Limpeza da coluna temporária
         df_final = df_final.drop(columns=['soma_pontuacoes'])
         
-        # Reordena colunas: chaves, chaves_peso e tokens logo após familia_modelo
+        # Reordena colunas: chaves, chaves_peso e tokens logo após nome_modelo
         colunas_extras = [c for c in ['chaves', 'chaves_peso', 'token_total', 'token_output'] if c in df_final.columns]
         if colunas_extras:
             colunas_ordem = list(df_final.columns)
             for col_mover in colunas_extras:
                 colunas_ordem.remove(col_mover)
-            idx_familia = colunas_ordem.index('familia_modelo') if 'familia_modelo' in colunas_ordem else 2
+            idx_nome = colunas_ordem.index('nome_modelo') if 'nome_modelo' in colunas_ordem else 1
             for i, col_mover in enumerate(colunas_extras):
-                colunas_ordem.insert(idx_familia + 1 + i, col_mover)
+                colunas_ordem.insert(idx_nome + 1 + i, col_mover)
             df_final = df_final[colunas_ordem]
         
         # 6. Salvar na formatação correta do CSV

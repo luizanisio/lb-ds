@@ -154,8 +154,7 @@ A ROPE determina o resultado. Com escores comprimidos (caso típico de BERTScore
 SBERT), uma ROPE pequena demais esvazia a zona central e satura a figura em
 verde/vermelho; uma grande demais engole tudo e deixa a figura azul. A transição
 entre os extremos é rápida. Por isso o `lbds-comparar` grava uma varredura de
-sensibilidade (`*_sensibilidade_rope.csv`, valores em
-`metricas_automaticas.rope_sensibilidade`), e a matriz traz, para cada par, a
+sensibilidade (`*_sensibilidade_rope.csv`, com ROPE/2, ROPE e 2·ROPE de cada campo), e a matriz traz, para cada par, a
 `rope_minima`: a menor ROPE sob a qual o par seria classificado como equivalente.
 
 ---

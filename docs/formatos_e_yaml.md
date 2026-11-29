@@ -8,7 +8,7 @@ compatíveis. Para todas as opções, gere um YAML comentado com `lbds-extrair -
 ## Regras comuns
 
 - **Caminhos relativos** partem da pasta do YAML.
-- **`misc.pastas_base`** (lista; `misc.pasta_base` também é aceito): a primeira pasta que
+- **`misc.pastas_base`** (lista): a primeira pasta que
   existir vira a base dos caminhos relativos, o que permite que um mesmo YAML rode em várias
   máquinas. Se a lista for declarada e nenhuma pasta existir, a pasta do YAML é usada e um aviso
   lista os caminhos tentados.
@@ -54,8 +54,9 @@ continuam pendentes.
 ## `lbds-comparar` — comparação multi-métrica
 
 **Fontes**: `modelo_base` (gabarito/referência) e `modelos_comparacao` (lista). Cada uma tem
-`arquivo:` (`.parquet`/`.csv`) ou `pasta:` (pasta de JSONs), além de `rotulo`, `familia`, `alias`
-opcional, `ativo` e `pasta_treinamento` opcional (curvas de treino).
+`arquivo:` (`.parquet`/`.csv`) ou `pasta:` (pasta de JSONs), além de `rotulo`, `alias`
+opcional, `ativo`, `baseline` opcional (linha de referência nos gráficos de custo-eficiência) e
+`pasta_treinamento` opcional (curvas de treino).
 
 **Tabelas** (`configuracao_comparacao.campos_parquet`, que pode ser sobrescrito por fonte):
 
@@ -66,8 +67,7 @@ opcional, `ativo` e `pasta_treinamento` opcional (curvas de treino).
 | `saida_json` | `true` = a resposta é um JSON; `false` = texto livre, encapsulado como `{"resposta": "<texto>"}` |
 | `resumo_tokens`, `erro`, `avaliacao` | colunas opcionais (tokens, erro, avaliação de juiz) |
 
-Os parquets são extraídos para `saida.pasta_extracao` (ou `pasta_parquet`), um JSON por
-documento. Declare `configuracao_comparacao.mascaras` (`extracao: ".json"` etc.), como nos
+As tabelas são extraídas para `saida.pasta_extracao`, um JSON por documento. Declare `configuracao_comparacao.mascaras` (`extracao: ".json"` etc.), como nos
 exemplos: o padrão sem máscaras espera ids numéricos de 12 dígitos.
 
 **Métricas por campo** (`configuracao_comparacao.campos`):
@@ -83,9 +83,9 @@ Os nomes de campo são as chaves do JSON. `(global)` é o documento inteiro e `(
 presença das chaves. Campos vazios nos dois lados contam como acerto; veja
 [`regras_campos_vazios.md`](regras_campos_vazios.md).
 
-**Estatística** (`estatistica:`): `frequentista` (Friedman, Nemenyi/CD, Wilcoxon + Holm) e
-`bayesiana` (baycomp, ROPE, sensibilidade), com recortes em `protocolos` e as métricas em
-`metricas_automaticas` (`rope` obrigatória > 0). Veja [`comparar_extracoes.md`](comparar_extracoes.md).
+**Estatística** (`estatistica:`): `frequentista` (Friedman, Nemenyi/CD, Wilcoxon + Holm; ligada
+por padrão) e `bayesiana` (baycomp, ROPE, sensibilidade), com recortes em `protocolos`, a ROPE da
+Likert em `rope_likert` e as métricas em `metricas_automaticas` (`rope` obrigatória > 0). Veja [`comparar_extracoes.md`](comparar_extracoes.md).
 
 **Saída** (`saida.pasta`): `<arquivo_base>.xlsx` e `.csv` (uma linha por documento, uma coluna
 por modelo × campo × métrica), `estatisticas/`, `bayesiana/`, `graficos/`, `divisoes/` (divisões de
@@ -110,5 +110,6 @@ para este formato antes.
 
 **Saída** (`--saida`): `validacao.md` (gate com três desfechos: VALIDADO, VALIDADO COM RESSALVA e
 NÃO VALIDADO), `tabela_concordancia.csv` (κw, IC, viés), `tabela_decisao_binaria.csv`,
-`tabela_calibracao_rope.csv`, `notas_medianas_pareadas.csv`, uma pasta por grupo e as figuras.
+`tabela_calibracao_rope.csv`, `tabela_controle_negativo.csv`, `notas_medianas_pareadas.csv`, uma
+pasta por grupo e as figuras.
 Veja [`realizar_avaliacoes.md`](realizar_avaliacoes.md).

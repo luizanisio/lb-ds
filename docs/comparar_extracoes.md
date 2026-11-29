@@ -1,7 +1,7 @@
 # Comparação de Extrações de Documentos
 
 ## 🎯 Objetivo do Módulo (Visão Geral)
-O comando `lbds-comparar` (módulo `lbds.comparacao.pipeline`) é uma **ferramenta genérica e agnóstica** projetada para automatizar o desafio de avaliar se um modelo LLM previu os dados que deveriam ter sido previstos. Ele avalia e compara extrações brutas de textos não-estruturados para JSON estruturados produzidas por diversos "Modelos Candidatos" em oposição a um "Modelo Base" de Referência (Ground Truth Humano), calculando um vasto array de métricas e consolidando os documentos em classes de dificuldade que darão insumos para gerar um Dataset de fine-tuning Curriculum Learning.
+O comando `lbds-comparar` (módulo `lbds.comparacao.pipeline`) é uma **ferramenta genérica e agnóstica** projetada para automatizar o desafio de avaliar se um modelo LLM previu os dados que deveriam ter sido previstos. Ele avalia e compara extrações brutas de textos não-estruturados para JSON estruturados produzidas por diversos "Modelos Candidatos" em oposição a um "Modelo Base" de referência (um gabarito humano ou um modelo professor), calculando um vasto array de métricas e consolidando os documentos em classes de dificuldade que darão insumos para gerar um Dataset de fine-tuning Curriculum Learning.
 
 ## 🚀 Funcionalidades Principais
 - **Algoritmos de Ponta**: Suporta métricas clássicas de n-gram (ROUGE-1, ROUGE-2, ROUGE-L), similaridade semântica a nível de palavra baseada no transformer (BERTScore), similaridade semântica global de vetores sintéticos (Sentence-BERT), e distância exata via Levenshtein.
@@ -39,14 +39,14 @@ Todas as manobras e experimentos de comparação prescindem da necessidade de en
         - /servidor/projetos/meu-experimento     # caminho no servidor
         - /home/usuario/projetos/meu-experimento # caminho na máquina local
     ```
-- **`saida`**: (Dicionário) Pasta raiz `.pasta` das avaliações e relatórios a serem gerados, além dos arquivos contendo as subdivisões no futuro de seu treinamento iterativo. Inclui também `pasta_parquet` (obrigatória quando se usa entrada `.parquet`) para definir a pasta base onde os JSONs extraídos serão armazenados.
-- **`modelo_base`**: Configurações do modelo de referência (Ground Truth). Pode usar `pasta` (diretório com JSONs soltos) ou `arquivo` (caminho para um `.parquet`).
-- **`modelos_comparacao`**: (Lista) Suas diversas frentes de modelos prevendo outputs do texto. Cada modelo pode usar `pasta` ou `arquivo` (.parquet). Pode usar `ativo: false` para desabilitar algum.
+- **`saida`**: (Dicionário) `pasta` é a raiz dos relatórios, gráficos, planilhas e divisões de treino. `pasta_extracao` (obrigatória quando a entrada é `.parquet` ou `.csv`) é a pasta onde os JSONs extraídos das tabelas são gravados. `arquivo_base` dá o nome da planilha e do CSV, e `linguagem_graficos` (`pt` ou `en`, padrão `en`) define o idioma dos gráficos.
+- **`modelo_base`**: Configurações do modelo de referência (gabarito). Pode usar `pasta` (diretório com JSONs) ou `arquivo` (`.parquet` ou `.csv`).
+- **`modelos_comparacao`**: (Lista) Os modelos comparados com a referência. Cada modelo usa `pasta` ou `arquivo` (`.parquet` ou `.csv`), além de `rotulo`, `alias` opcional (nome curto nas figuras e no recorte de protocolos), `baseline: true` opcional (linha de referência nos gráficos de custo-eficiência), `pasta_treinamento` opcional (curvas de treino) e `ativo: false` para desabilitar o modelo.
 - **`execucao.divisao`**: Define as frações destinadas à criação de splits (ex: `{treino: 0.7, teste: 0.2, validacao: 0.1}`). As proporções formam os CSVs em `/divisoes/`.
 - **`configuracao_comparacao.campos_parquet`**: Mapeamento das colunas de tabelas quando o modelo ou base são `.parquet` ou `.csv`. É aqui que fica o mapeamento original (`resposta`, `id`) e regras do dataset bruto:
   - `saida_json`: (Opcional, Padrão `true`). Se definido como `false`, o pipeline assumirá que o conteúdo extraído da coluna (texto puro) deve ser encapsulado no formato `{"resposta": "texto puro"}` ao gerar os `.json` da base. Dessa forma, você lida corretamente com saídas de LLM que não são estruturadas nativamente.
-- **`configuracao_comparacao.campos`**: A engrenagem primordial. Dicionário declarativo dizendo em quais chaves folha do JSON de predição você irá aplicar `bertscore`, `rouge_1`, `levenshtein`, etc. Existe também `(global)` e `(estrutura)` que rodam implicitamente rastreando chaves e nós primários, de forma que eles criam seu escopo de avaliação macro para você sempre entender "Qual o F1 em relação a se acertaram ou não ao menos trazer a estrutura do campo".
-  - **Comportamento de campos vazios:** Se nenhum campo for mapeado para uma métrica, o comparador **não** trará todos os campos automaticamente. Ao invés disso, ele avaliará estritamente os campos solicitados ou as métricas virtuais `(global)`/`(estrutura)` se configuradas para a técnica, gerando comparações puramente globais.
+- **`configuracao_comparacao.campos`**: A engrenagem primordial. Dicionário declarativo dizendo em quais chaves do JSON de predição você irá aplicar `bertscore`, `rouge_l`, `rouge_1`, `rouge_2`, `levenshtein` ou `sbert*`. Há dois campos especiais: `(global)` compara o JSON inteiro e `(estrutura)` compara a presença das chaves ("o modelo ao menos trouxe a estrutura do campo?"). Quando não aparecem em nenhuma lista, ambos são incluídos automaticamente: `(global)` com ROUGE-L e `(estrutura)` com ROUGE-1.
+  - **Campos não mapeados:** além de `(global)` e `(estrutura)`, o comparador avalia **apenas** os campos listados. Campos do JSON que não aparecem em nenhuma métrica não são comparados individualmente.
 - **`configuracao_comparacao.modelos`**: (Opcional) Permite sobrescrever os modelos SBERT e BERTScore padrão por modelos HuggingFace personalizados. Exemplo:
   ```yaml
   modelos:
@@ -76,27 +76,34 @@ Todas as manobras e experimentos de comparação prescindem da necessidade de en
       - Resumo
   ```
   **Nota:** Campos virtuais são omitidos dinamicamente nas métricas `(global)` e `(estrutura)` para evitar inflar contagens estruturais ou duplicar textos que já existam nas chaves originais.
-- **`estatistica_bayesiana`**: (Opcional) Ativa a comparação bayesiana pareada entre protocolos — ver a seção dedicada abaixo. Também é aceita dentro de `configuracao_comparacao`.
+- **`estatistica`**: (Opcional) Controla a estatística frequentista (`frequentista`, ligada por padrão) e a comparação bayesiana pareada entre protocolos (`bayesiana: true`) — ver as seções abaixo.
+
+## 📐 Estatística Frequentista
+
+Roda por padrão (desligue com `estatistica.frequentista: false`) e grava em `estatisticas/` um relatório por combinação de campo e métrica, com ranking descritivo, Friedman (com W de Kendall), Shapiro-Wilk das diferenças, Wilcoxon par a par com correção de Holm (*r* e *d* de Cohen), Nemenyi com diagrama de diferença crítica e grupos de equivalência.
+
+Os alvos são `estatistica.metricas_automaticas.campos` × `metricas`. Sem essas listas, a análise usa o campo `(global)` de cada métrica em que ele estiver configurado. Os recortes de `estatistica.protocolos` (ver abaixo) valem também para a frequentista.
 
 ## 🎲 Comparação Bayesiana Pareada (Opcional)
 
-Camada **complementar** à análise estatística frequentista (Friedman, Wilcoxon + Holm, Nemenyi), implementada em `lbds.comparacao.baycomp_runner` sobre o motor de `util_est_bayesiana.py` (teste de sinais bayesiano de Benavoli et al., 2017; `baycomp` como implementação de referência).
+Camada **complementar** à análise estatística frequentista (Friedman, Wilcoxon + Holm, Nemenyi), implementada em `lbds.comparacao.baycomp_runner` sobre `lbds.comparacao.bayesiana` (`baycomp.CorrelatedTTest`, Benavoli et al., 2017 — analítico, sem amostras nem semente).
 
 O que ela acrescenta é o que o teste de hipótese nula não consegue expressar: a probabilidade posterior de **equivalência prática**. "Equivalente" vira achado, e não falha em rejeitar H₀; "inconclusivo" é desfecho legítimo.
 
 ### Ativação
 
 ```yaml
-estatistica_bayesiana:
-  ativo: true
-  likert:
-    rope: 0.1139
+estatistica:
+  frequentista: true
+  bayesiana: true
+  rope_likert: 0.1139              # transcrita do validacao.md do lbds-avaliar
   metricas_automaticas:
+    rope: 0.0179                   # obrigatória (> 0) para as métricas automáticas
     campos: ["(global)"]
     metricas: [bertscore, sbert_medio]
 ```
 
-Sem a chave (ou com `ativo: false`) o pipeline se comporta exatamente como antes.
+Sem a chave `estatistica` (ou com `bayesiana: false`), a etapa bayesiana não roda.
 
 ### Os dois alvos
 
@@ -120,20 +127,27 @@ O JSON da avaliação precisa ter ao menos a chave `nota` (Likert). `precision`/
 
 ### Parâmetros
 
+Todas as chaves ficam dentro de `estatistica:`.
+
 | Chave | Padrão | Efeito |
 |---|---|---|
-| `ativo` | — | única chave que decide se a etapa existe |
-| `likert.rope` | `0.0` | **obrigatória** (> 0) para a Likert; margem sobre a diferença média das notas |
-| `likert.origem_rope` | `""` | texto livre citado no relatório para justificar a ROPE |
-| `limiar_unico` | `0.95` | limite exigido para vereditos (heatmap e forest plot) |
+| `bayesiana` | `false` | ativa a etapa bayesiana |
+| `frequentista` | `true` | ativa a etapa frequentista (Friedman, Nemenyi, Wilcoxon + Holm) |
+| `limiar` | `0.95` | limiar único de classificação do heatmap e dos vereditos |
+| `rope_likert` | — | **obrigatória** (> 0) para a Likert; margem sobre a diferença média das notas |
 | `incluir_base` | `false` | inclui o modelo base na matriz da Likert (ignorado quando `protocolos` é usado) |
-| `protocolos` | todos | recorte(s) **e ordem** dos protocolos; lista simples ou `{nome: [protocolos]}` — ver abaixo |
+| `calibracao_rope` | `false` | marca a bateria como calibração entre réplicas: o modelo base fica de fora e é gerado `00_rope_sugerido.md` |
+| `protocolos` | todos | recorte(s) **e ordem** dos protocolos; lista simples ou `{nome: [protocolos]}`, com `"TODOS"` para todos os modelos ativos e `"*"` para o professor virtual `★Prof` — ver abaixo |
+| `metricas_automaticas.rope` | — | **obrigatória** (> 0) para as métricas automáticas; ROPE padrão dos campos |
+| `metricas_automaticas.rope_por_campo` | — | ROPE própria por campo (ex.: `{Likert: 0.0153}`), sobrepõe a padrão |
 | `metricas_automaticas.campos` | — | campos declarados em `configuracao_comparacao.campos` |
 | `metricas_automaticas.metricas` | — | `bertscore`, `rouge_l`, `rouge_1`, `rouge_2`, `levenshtein`, `sbert_*` |
 
-**A ROPE é pré-registrada.** Este pipeline de protocolos não tem avaliadores humanos para calibrar a margem da Likert — isso pertence à Fase A (`realizar_avaliacoes.py --bayes`), de onde o valor numérico exato deve ser copiado e fixado aqui. A transcrição manual força o pré-registro consciente. Já para as métricas contínuas, a ROPE ideal é automaticamente sugerida pelo algoritmo na Etapa 0, reportada em `00_rope_sugerido.md`.
+A sensibilidade à ROPE (ROPE/2, ROPE, 2·ROPE) é calculada automaticamente para cada campo.
 
-Sem `likert.rope` informada no YAML, a seção da Likert é executada com 0.0, devolvendo um teste determinístico pontual.
+**A ROPE é pré-registrada.** Este pipeline de protocolos não tem avaliadores humanos para calibrar a margem da Likert. Essa calibração é feita pelo `lbds-avaliar` (seção "Calibração da ROPE" do `validacao.md`), de onde o valor exato deve ser copiado para `rope_likert`. A transcrição manual força o pré-registro consciente. Para as métricas contínuas, rode antes uma bateria de réplicas com `calibracao_rope: true`: a ROPE sugerida sai em `00_rope_sugerido.md` e na coluna "ROPE Mín. (Eq)" do relatório (veja o exemplo [`exemplos/summa`](../exemplos/summa/README.md)).
+
+Sem `rope_likert` (ou com valor ≤ 0), a seção da Likert é omitida com aviso no relatório. O mesmo vale para as métricas automáticas sem `metricas_automaticas.rope`.
 
 ### Saída
 
@@ -145,10 +159,12 @@ bayesiana/
 ├── bayes_<recorte>_likert_juiz.csv          matriz de relações (formato longo)
 ├── bayes_<recorte>_likert_juiz_heatmap.png
 ├── bayes_<recorte>_<campo>_<metrica>.csv
-└── bayes_<recorte>_<campo>_<metrica>_heatmap.png
+├── bayes_<recorte>_<campo>_<metrica>_heatmap.png
+├── bayes_<recorte>_<campo>_<metrica>_diferencas.png        gráfico de diferenças (média, IC 95%, ROPE)
+└── bayes_<recorte>_<campo>_<metrica>_sensibilidade_rope.csv
 ```
 
-`<recorte>` é o nome declarado em `protocolos`, normalizado (`Q1_ajuste_fino` → `q1_ajuste_fino_`). Sem recortes nomeados o prefixo é vazio: `bayes_likert_juiz_heatmap.png`.
+`<recorte>` é o nome declarado em `protocolos`, em minúsculas e sem acentos (`Q1_ajuste_fino` → `q1_ajuste_fino`); o campo mantém o nome do YAML. Exemplo: `bayes_b_vs_d1_Likert_rouge_l_heatmap.png`. Sem recortes nomeados não há prefixo: `bayes_likert_juiz_heatmap.png`.
 
 **Como ler o heatmap:** a cor comunica a categoria (verde = superior, azul = equivalente, vermelho = inferior, cinza = incerto), a intensidade comunica a magnitude da probabilidade posterior, e o número traz essa probabilidade explícita. `incerto` é categoria própria — ausência de evidência suficiente, não uma quarta relação. A diagonal é neutra porque `(Pi, Pi)` não é comparação.
 
@@ -161,14 +177,16 @@ bayesiana/
 **Lista simples** — um recorte único, arquivos sem prefixo:
 
 ```yaml
-estatistica_bayesiana:
+estatistica:
+  bayesiana: true
   protocolos: ["A", "C", "D1", "D2"]   # alias ou rótulo, na ordem desejada
 ```
 
 **Dicionário** — um recorte por questão de pesquisa, cada um com o seu conjunto de figuras, tabelas e seção no relatório:
 
 ```yaml
-estatistica_bayesiana:
+estatistica:
+  bayesiana: true
   protocolos:
     Q1_ajuste_fino:    ["A", "B", "C"]
     Q3_escalonamento:  ["D1", "D2", "D3", "D4"]
@@ -193,13 +211,14 @@ Detalhes de comportamento:
 - nomes que não casam com nenhum modelo viram **aviso explícito**, no console e no relatório — um erro de digitação não pode encolher o heatmap em silêncio;
 - um recorte que resolva menos de dois protocolos é **pulado com um aviso**, sem interromper os demais;
 - o mesmo protocolo pode aparecer em vários recortes — é o caso normal quando uma baseline serve de referência para mais de uma questão;
-- o **modelo base** só entra se você o listar (aí `incluir_base` é ignorado), e ainda assim apenas na Likert: nas métricas automáticas as colunas medem similaridade *com* a base, e base contra si mesma é 1,0 por construção;
+- o **modelo base** entra na Likert se você o listar (aí `incluir_base` é ignorado). Nas métricas automáticas ele não entra como modelo, porque as colunas medem similaridade *com* a base;
+- nas métricas automáticas (frequentista e bayesiana), o **professor virtual `★Prof`** representa a concordância perfeita com a base: uma coluna com escore 1,0 em todos os documentos, que serve de teto de referência. Ele entra quando você lista `"*"` no recorte e, automaticamente, quando não há recorte ou o recorte é `"TODOS"`. Nunca entra com `calibracao_rope: true`, nem na Likert;
 - o pareamento por documento é **por recorte**: um protocolo com escores faltando não derruba documentos dos recortes em que não aparece;
 - os recortes ficam registrados no cabeçalho de `analise_bayesiana.md`, para que as figuras continuem interpretáveis meses depois.
 
-Omitida a chave, entram todos os modelos ativos, na ordem do YAML — e o módulo avisa acima de 8 protocolos.
+Omitida a chave, entram todos os modelos ativos, na ordem do YAML (mais o `★Prof` nas métricas automáticas) — e o módulo avisa acima de 8 protocolos.
 
-**Sobre o volume de saída:** o número de arquivos é `recortes × campos × métricas`. O exemplo em `experimentos/summa-experimento/06_compara_todos_parcial.yaml` (6 recortes × 2 campos × 2 métricas, mais a Likert de cada recorte) gera 30 análises e ~97 arquivos. Vale dimensionar `campos`/`metricas` de `metricas_automaticas` com isso em mente — elas são triangulação, e raramente valem todas as combinações.
+**Sobre o volume de saída:** o número de análises é `recortes × campos × métricas`, mais a Likert de cada recorte. Por exemplo, 6 recortes × 2 campos × 2 métricas geram 30 análises e cerca de 100 arquivos. Vale dimensionar `campos`/`metricas` de `metricas_automaticas` com isso em mente — elas são triangulação, e raramente valem todas as combinações.
 
 ## 📦 Suporte a Entrada via Parquet
 
@@ -208,10 +227,10 @@ O pipeline suporta dois modos de entrada para os modelos (base e comparação):
 
 | Modo | Chave YAML | Descrição |
 |---|---|---|
-| **Diretório** (legado) | `pasta:` | Diretório contendo arquivos `.json`, `.tokens.json`, etc. |
-| **Parquet** (novo) | `arquivo:` | Arquivo `.parquet` consolidado com todas as extrações |
+| **Tabela** | `arquivo:` | Arquivo `.parquet` ou `.csv` com uma linha por documento (formato da saída do `lbds-extrair`) |
+| **Diretório** | `pasta:` | Diretório com um `{id}.json` por documento (e, opcionalmente, `{id}.tokens.json`, `{id}.avaliacao.json`) |
 
-Quando a entrada é um `.parquet`, o pipeline automaticamente extrai os dados para um diretório de JSONs individuais antes de iniciar a comparação. A extração ocorre **uma única vez** e é cacheada — nas execuções seguintes, os dados já extraídos são reutilizados.
+Quando a entrada é uma tabela, o pipeline automaticamente extrai os dados para um diretório de JSONs individuais antes de iniciar a comparação. A extração ocorre **uma única vez** e é cacheada — nas execuções seguintes, os dados já extraídos são reutilizados.
 
 ### Configuração de `campos_parquet`
 Define o mapeamento entre as colunas do `.parquet` e os dados esperados:
@@ -229,9 +248,9 @@ configuracao_comparacao:
 ### Pasta de Extração
 A pasta onde os JSONs são extraídos é composta por:
 ```
-<saida.pasta_parquet> / <nome_do_arquivo_parquet_sem_extensão> /
+<saida.pasta_extracao> / <nome_do_arquivo_sem_extensão> /
 ```
-Exemplo: se `pasta_parquet: "./compara/"` e o arquivo é `saida_qwen7b.parquet`, os JSONs ficam em `./compara/saida_qwen7b/`.
+Exemplo: se `pasta_extracao: "./compara/"` e o arquivo é `saida_qwen7b.parquet`, os JSONs ficam em `./compara/saida_qwen7b/`.
 
 ### Mecanismo de Cache
 Ao finalizar a extração, o sistema gera um arquivo `extracao_finalizada.md` na pasta de destino. Este arquivo funciona como um controle de cache:
@@ -245,8 +264,8 @@ Ao finalizar a extração, o sistema gera um arquivo `extracao_finalizada.md` na
 
 ## 🔄 Replicando Experimentos e Usando em Treino
 - Os **Relatórios Analíticos**, CSVs globais e Gráficos residirão perenemente na infraestrutura em `<saida.pasta>/`.
-- **Insumo para Treino**: A pasta gerada em `<saida.pasta>/divisoes` congraça o output analítico deste pipeline. Ali residirão os arquivos `divisao_<modelo>.csv` com identificações documentais (`id`), sub-anotações sobre quantificabilidade e a qual fração (teste, validacao, treino) aquele registro foi sorteado.
-- Para realizar o seu Fine-Tuning interligado, você copia ou aponta este `.csv` na chave iterativa de pipeline em `treinar_unsloth.py` através da chave mãe `curriculum.divisao[x].arquivo:` .
+- **Insumo para Treino**: A pasta `<saida.pasta>/divisoes` traz um `divisao_<base>_<modelo>.csv` (e `.xlsx`) por modelo, com o `id` de cada documento, as métricas por campo, a contagem de chaves e de tokens, a `dificuldade` (`facil`, `medio`, `dificil`), uma nota de dificuldade de 1 a 10 (`dificuldade_int`) e a fração sorteada em `alvo` (`treino`, `teste` ou `validacao`).
+- No projeto [`llms`](https://github.com/luizanisio/llms), esse CSV é indicado em `curriculum.divisao[x].arquivo` do YAML de treinamento (`treinar_unsloth.py`) para o fine-tuning com curriculum learning.
 
 ## 📊 Exemplo de saída (Summa)
 

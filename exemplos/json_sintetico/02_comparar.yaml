@@ -17,7 +17,6 @@ execucao:
   teste_rapido: false
   gerar_graficos: true
   llm_as_a_judge: false
-  analise_estatistica: true
   ignorar_erro_extracao: true
 
 estatistica:
@@ -33,18 +32,14 @@ estatistica:
 modelo_base:
   arquivo: "./dados/gabarito.parquet"
   rotulo: "Gabarito"
-  familia: "Gabarito"
 
 modelos_comparacao:
   - arquivo: "./saidas/modelo_preciso.parquet"
     rotulo: "preciso"
-    familia: "Simulado"
   - arquivo: "./saidas/modelo_medio.parquet"
     rotulo: "medio"
-    familia: "Simulado"
   - arquivo: "./saidas/modelo_fraco.parquet"
     rotulo: "fraco"
-    familia: "Simulado"
 
 configuracao_comparacao:
   padronizar_simbolos: true

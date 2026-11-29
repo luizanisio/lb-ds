@@ -12,8 +12,8 @@ primeira execução (algumas centenas de MB).
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/scripts/exemplos.ipynb)
 
 O notebook [`exemplos.ipynb`](exemplos.ipynb) executa as comparações abaixo e mostra os resultados
-lado a lado. Ele roda direto no **Google Colab**, sem instalar nada localmente: a primeira célula
-baixa o repositório e instala o `lb-ds[bert]` (uma GPU no Colab acelera a execução).
+lado a lado; pode ser executado localmente ou no **Google Colab** (a primeira célula baixa o
+repositório e instala o `lb-ds[bert]`, e uma GPU no Colab acelera a execução).
 
 ## Execução local (nesta pasta)
 
@@ -22,3 +22,5 @@ pip install "lb-ds[bert]"
 python comparar_bert_rouge.py       # BERTScore (padrão e jurídico) × ROUGE
 python sbert_textos_juridicos.py    # SBERT em textos e JSONs jurídicos
 ```
+
+← [Voltar ao índice de exemplos](../README.md)

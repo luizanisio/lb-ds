@@ -17,7 +17,7 @@ Cada documento é um contrato curto. A extração esperada é um JSON:
 | `dados/documentos.csv` | `id`, `texto` — os 40 contratos fictícios |
 | `dados/gabarito.parquet` | extração correta (formato `chave`, `resposta`, `resumo`, `erro`) |
 | `saidas/modelo_{preciso,medio,fraco}.parquet` | extrações simuladas com 5%, 30% e 60% de chance de erro por campo |
-| `prompt_extracao.txt`, `01_extrair.yaml` | extração com um modelo de verdade (opcional — API ou GPU) |
+| `prompt_extracao.txt`, `01_extrair.yaml` | extração com um modelo real (opcional — API ou GPU) |
 | `02_comparar.yaml` | comparação campo a campo + estatística |
 
 Os erros simulados são: parte omitida ou inventada, dígito trocado no valor, dia trocado na
@@ -26,8 +26,8 @@ data, objeto resumido, tipo genérico e, no `fraco`, campos ausentes.
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/luizanisio/lb-ds/blob/main/exemplos/json_sintetico/exemplos.ipynb)
 
 O notebook [`exemplos.ipynb`](exemplos.ipynb) apresenta os contratos fictícios, as extrações
-simuladas e executa a comparação abaixo. Ele roda direto no **Google Colab**, sem instalar nada
-localmente: a primeira célula baixa o repositório e instala o `lb-ds`.
+simuladas e executa a comparação abaixo; pode ser executado localmente ou no **Google Colab**
+(a primeira célula baixa o repositório e instala o `lb-ds`).
 
 ## Passo a passo (nesta pasta)
 
@@ -49,3 +49,5 @@ campos:
 Resultado esperado (ROUGE-L do JSON inteiro): `preciso` 0,991 > `medio` 0,947 > `fraco` 0,858.
 A estatística em `compara/analises/estatisticas/` e `compara/analises/bayesiana/` indica quais
 diferenças entre os modelos são significativas ou praticamente equivalentes (ROPE).
+
+← [Voltar ao índice de exemplos](../README.md)

@@ -121,7 +121,7 @@ def avisar_metricas_sem_coluna(df_resultados, campos, metricas, camada=''):
 
 #: Alias especial do protocolo virtual "professor perfeito": escores = 1.0 em
 #: todas as métricas automáticas, simulando concordância total com o Gold.
-#: Mesma semântica de ``comparar_extracoes_baycomp.PROTOCOLO_PROFESSOR``;
+#: Mesma semântica de ``baycomp_runner.PROTOCOLO_PROFESSOR``;
 #: duplicado aqui para evitar import circular.
 PROTOCOLO_PROFESSOR = "*"
 PROTOCOLO_PROFESSOR_DISPLAY = "★Prof"

@@ -3,7 +3,7 @@
 Índice dos documentos desta pasta. Para instalação e visão geral do pacote, veja o
 [README principal](../README.md).
 
-| Documento | O que você encontra |
+| Documento | Conteúdo |
 |---|---|
 | [`formatos_e_yaml.md`](formatos_e_yaml.md) | Contrato de dados de cada ferramenta (`lbds-extrair`, `lbds-comparar`, `lbds-avaliar`): chaves do YAML, colunas de entrada e arquivos de saída, regras de caminhos e `.env` |
 | [`comparar_extracoes.md`](comparar_extracoes.md) | Como usar o `lbds-comparar`: configuração do YAML, métricas por campo, campos virtuais, entrada via parquet, estatística frequentista e bayesiana, recortes de protocolos e divisões de treino por dificuldade |
@@ -12,9 +12,11 @@
 | [`regras_campos_vazios.md`](regras_campos_vazios.md) | Como campos vazios ou ausentes são pontuados nas métricas (ambos vazios = 1,0; só um vazio = 0,0) |
 | [`util_bertscore.md`](util_bertscore.md) | BERTScore: janela deslizante para textos longos, cache em disco e variáveis de ambiente |
 
-## Estatísticas do `lbds-comparar`
+## 📊 Estatísticas do `lbds-comparar`
 
-Cada combinação de campo e métrica configurada gera uma análise com os testes abaixo.
+Cada combinação de campo e métrica listada em `estatistica.metricas_automaticas` (`campos` ×
+`metricas`) gera uma análise com os testes abaixo, opcionalmente por recorte de protocolos. Sem
+essas listas, a frequentista usa o campo `(global)` de cada métrica configurada.
 O detalhamento está em [`comparar_extracoes.md`](comparar_extracoes.md).
 
 | Abordagem | Teste / saída | Pergunta respondida |
@@ -33,7 +35,7 @@ As análises bayesianas aceitam dois alvos: as notas Likert do juiz LLM (métric
 as métricas automáticas (ROUGE, BERTScore, SBERT…), que medem fidelidade ao modelo base e
 servem como triangulação.
 
-## Exemplos de figuras
+## 🖼️ Exemplos de figuras
 
 As duas figuras vêm do exemplo [`exemplos/summa/02_comparar_b_d1.yaml`](../exemplos/summa/02_comparar_b_d1.yaml)
 (20 acórdãos; protocolo `B` contra três réplicas de `D1`; ROUGE-L no campo virtual `Likert`;

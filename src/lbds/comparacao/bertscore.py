@@ -28,7 +28,7 @@ Como usar:
 Variáveis de ambiente:
 ----------------------
     BERTSCORE_DEVICE: 'cuda', 'cpu', 'auto' (padrão: 'auto')
-    BERTSCORE_CACHE_PATH: Diretório para cache (padrão: ./_bertmodels/bs_cache/)
+    BERTSCORE_CACHE_PATH: Diretório para cache (padrão: $HF_HOME/bs_cache/)
 
 Limpeza de cache:
 -----------------

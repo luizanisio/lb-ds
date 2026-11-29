@@ -387,7 +387,7 @@ class JsonAnalise:
         - campos_sbert_grande: list - SBERT modelo grande (intfloat/multilingual-e5-large)
         
         Campos especiais: 
-        - '(global)' - se não estiver em nenhuma lista, é adicionado automaticamente em campos_bertscore
+        - '(global)' - se não estiver em nenhuma lista, é adicionado automaticamente em campos_rouge (ROUGE-L)
         - '(estrutura)' - se não estiver em nenhuma lista, é adicionado automaticamente em campos_rouge1
         
         Exemplo completo:

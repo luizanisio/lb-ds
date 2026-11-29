@@ -77,7 +77,7 @@ lbds-avaliar --grupos gpt5:llm sabia4:llm humanos:humano \
 # com o panorama bayesiano complementar (ROPE calibrada entre os especialistas)
 lbds-avaliar --grupos gpt5:llm humanos:humano --bayes
 
-# modo direto retrocompatível: cada pasta é uma rodada de um único grupo LLM
+# modo direto: cada pasta é uma rodada de um único grupo LLM
 lbds-avaliar --pastas saida_01 saida_02 saida_03
 ```
 
@@ -198,7 +198,8 @@ menor que a esperada não passe despercebida.
 
 ```
 analise/
-├── gpt5/          estatisticas.md, dados_longo.csv, notas_medianas.csv, 01..09_*.png
+├── gpt5/          estatisticas.md, dados_longo.csv, notas_medianas.csv,
+│                  01..08_*.png, 02_boxplot_medianas.md
 ├── sabia4/        (mesma estrutura)
 ├── humanos/       (mesma estrutura)
 ├── validacao.md
@@ -207,14 +208,22 @@ analise/
 ├── tabela_decisao_binaria.csv        κ binário, FP/FN, McNemar, acurácia
 ├── tabela_contrastes_grupos.csv      post-hoc Wilcoxon + Holm entre grupos
 ├── tabela_ranks_fontes.csv           rank médio das fontes por grupo
+├── tabela_calibracao_rope.csv        ROPE mínima por par de especialistas (*)
+├── tabela_controle_negativo.csv      especialistas entre si sob a ROPE calibrada (*)
 ├── 01_confusao_<juiz>.png
 ├── 02_distribuicao_diferencas.png
-└── 03_distribuicao_por_grupo.png
+├── 03_distribuicao_por_grupo.png
+├── 08_decisao_rope_taxa.png          critério 3: diferença da taxa de adequação × ROPE
+└── 09_decisao_aprovacoes.png         as quatro células da decisão (VP, VN, FP, FN) por par
 ```
 
-Com `--bayes`, acrescentam-se `<grupo>/10_bayes_fontes.png`,
-`<grupo>/bayes_fontes.csv`, `04_bayes_grupos.png`, `bayes_grupos.csv` e
-`tabela_bayes_juizes.csv`.
+(*) Só quando a referência é um grupo humano com 2+ especialistas.
+
+Com `--bayes`, acrescentam-se, em cada grupo, `10_bayes_fontes.png`,
+`11_bayes_fontes_diferencas.png`, `12_bayes_avaliadores.png`,
+`13_bayes_avaliadores_diferencas.png`, `bayes_fontes.csv` e `bayes_avaliadores.csv`; na
+raiz, `04_bayes_grupos.png`, `05_bayes_grupos_diferencas.png`, `06_bayes_grupos_taxa.png`,
+`07_bayes_grupos_taxa_diferencas.png`, `bayes_grupos.csv` e `bayes_grupos_taxa.csv`.
 
 Com um único grupo, a análise interna é escrita direto na raiz de `--saida`.
 
@@ -245,8 +254,8 @@ Com um único grupo, a análise interna é escrita direto na raiz de `--saida`.
 | Ordenação das fontes | ranks médios por grupo (descritivo) |
 | Limitações | as ressalvas que precisam ir para o texto |
 
-Figuras: matriz de confusão por juiz, distribuição das diferenças e distribuição
-das notas por avaliador.
+Figuras: matriz de confusão por juiz, distribuição das diferenças, distribuição
+das notas por grupo e as duas figuras do critério 3 (`08_` e `09_`).
 
 ---
 
@@ -284,9 +293,8 @@ A margem vem do controle negativo (ver "Calibração da ROPE" na seção 4): a m
 margem sob a qual todos os pares de especialistas saem equivalentes ao limiar.
 Sem piso e sem valor padrão — sem calibração possível, ela é declarada pela flag.
 
-Como a ROPE pode decidir a classificação, as comparações entre protocolos
-(`comparar_extracoes_baycomp.py` e `07_avaliacao_llm.py`) reportam a sensibilidade
-com ROPE/2, ROPE e 2·ROPE.
+Como a ROPE pode decidir a classificação, a comparação entre protocolos do
+`lbds-comparar` reporta a sensibilidade com ROPE/2, ROPE e 2·ROPE.
 
 ⚠️ **A ROPE precisa ser > 0.** Com `rope = 0` o baycomp devolve apenas
 `(p_esquerda, p_direita)`, sem a probabilidade de equivalência. O pipeline
@@ -297,10 +305,11 @@ recusa o valor com mensagem explícita.
 | Onde | Conteúdo |
 |---|---|
 | `<grupo>/estatisticas.md` | relações par a par entre as **fontes**, síntese por fonte |
-| `<grupo>/10_bayes_fontes.png` | heatmap fonte × fonte |
-| `validacao.md` | leitura bayesiana dos critérios 2 e 3, por juiz; matriz entre avaliadores |
-| `04_bayes_grupos.png` | heatmap grupo × grupo |
-| `bayes_fontes.csv`, `bayes_grupos.csv`, `tabela_bayes_juizes.csv` | dados completos |
+| `<grupo>/10_bayes_fontes.png`, `11_…_diferencas.png` | heatmap e gráfico de diferenças fonte × fonte |
+| `<grupo>/12_bayes_avaliadores.png`, `13_…_diferencas.png` | heatmap e gráfico de diferenças avaliador × avaliador |
+| `validacao.md` | leitura bayesiana dos critérios 2 e 3, por juiz; matriz entre grupos |
+| `04_bayes_grupos.png` a `07_bayes_grupos_taxa_diferencas.png` | grupo × grupo, nas notas e na taxa de adequação |
+| `bayes_fontes.csv`, `bayes_avaliadores.csv`, `bayes_grupos.csv`, `bayes_grupos_taxa.csv` | dados completos |
 
 ### Como ler o heatmap
 
@@ -439,11 +448,6 @@ Cicchetti, 1990). Estratificar produziria κ próximo de zero em fontes onde nã
 discordância real. Se alguém perguntar por que não há análise por fonte, esta é a
 resposta.
 
-**Não rejeitar H₀ não é provar equivalência.** Nos critérios 2 e 3, a leitura
-correta é "não há viés detectável neste tamanho de amostra". Equivalência formal
-exigiria definir uma margem e um n maior. Não escreva "o juiz é equivalente ao
-humano"; escreva "não se detectou viés sistemático".
-
 **Se o κw sair moderado (0,60–0,79), o argumento prático é o critério 3.**
 Concordância exata na escala de 4 pontos costuma ficar por volta de 50% mesmo
 entre bons avaliadores; o que sustenta o uso em produção é a equivalência na
@@ -472,13 +476,6 @@ razões nessa ordem.
 vezes quantas forem as fontes. É coerente com a unidade de julgamento — a
 extração avaliada, não o documento — e o bootstrap reamostra documentos inteiros
 justamente para preservar essa dependência. Vale a ressalva explícita.
-
-**Por que o gate usa o p não corrigido.** A seção de severidade traz os
-contrastes com Holm, mas o critério 2 lê o `p bruto`. A correção protege contra
-falsos positivos; como aqui rejeitar H₀ é o resultado desfavorável ao juiz,
-adotar o valor corrigido tornaria o gate mais permissivo — a correção trabalharia
-a favor da conclusão que se quer testar. O `p Holm` fica na tabela para a leitura
-conjunta dos três contrastes.
 
 **Sobre diagramas de diferença crítica (Nemenyi).** O pipeline usa Friedman com
 post-hoc Wilcoxon + Holm, não Nemenyi. Dois motivos, caso a pergunta apareça:
@@ -546,8 +543,8 @@ favorecendo a replicabilidade por terceiros:
 | Friedman, Wilcoxon, Shapiro-Wilk | `scipy.stats` |
 | Kappa de Fleiss **ponderado** | implementação interna — não há equivalente ponderado em pacote consolidado |
 | Bootstrap com reamostragem de documentos | implementação interna — `scipy.stats.bootstrap` reamostra observações, não clusters |
-| Comparação bayesiana pareada | `util_est_bayesiana` — método de Benavoli et al. (2017), `baycomp` como referência |
-| Calibração da ROPE | percentil das diferenças pareadas entre execuções do mesmo protocolo |
+| Comparação bayesiana pareada | `baycomp.CorrelatedTTest` via `lbds.comparacao.bayesiana` (Benavoli et al., 2017) |
+| Calibração da ROPE | `calibrar_rope`: busca numérica (Brent) da menor ROPE sob a qual todos os pares de especialistas saem equivalentes |
 
 Cada relatório registra, na seção "Origem das estatísticas" do rodapé, qual
 pacote e versão calculou cada estatística.
