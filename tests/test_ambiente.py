@@ -95,3 +95,14 @@ def test_extra_exigido_ausente_retorna_2(monkeypatch):
     assert r["codigo_saida"] == 2
     cmds, _ = ambiente._comandos_correcao(r)
     assert any('lb-ds[bert]' in c for c in cmds)
+
+
+def test_imprimir_funciona_sem_print_utils(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "lbds.core.print_utils", None)
+    r = ambiente.verificar(importar=False, gpu=False)
+    ambiente.imprimir(r)
+    saida = capsys.readouterr().out
+    assert "lbds-ambiente" in saida
+    assert "Resultado" in saida
+    for tag in ("<verde>", "<azul>", "<cinza>", "<vermelho>", "<amarelo>", "<navy>"):
+        assert tag not in saida

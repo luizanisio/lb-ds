@@ -438,86 +438,120 @@ def _comandos_correcao(r):
     return cmds, list(dict.fromkeys(notas))
 
 
-def imprimir(r):
-    print("=" * 72)
-    print(f"lbds-ambiente — lb-ds {r.get('lb_ds', {}).get('versao', '?')}")
-    print("=" * 72)
-    lb = r.get("lb_ds", {})
-    print(f"Python      : {r['python']} ({r['executavel']})"
-          + ("" if r.get("python_ok", True) else f"  ✗ requer {r.get('requires_python')}"))
-    print(f"lb-ds       : {lb.get('modo', '?')} em {lb.get('local', '?')}")
-    print(f"Requisitos  : {r.get('fonte_requisitos') or '—'}")
+_RE_TAGS_COR = re.compile(r"</?(?:azul|vermelho|amarelo|laranja|verde|cinza|branco|chumbo|navy)>", re.I)
 
-    print("\n## Pacotes")
+
+def _obter_impressor():
+    """Usa print_cores quando disponível; em ambiente quebrado, remove as tags de cor."""
+    try:
+        from lbds.core.print_utils import print_cores
+        return lambda msg: print_cores(msg, color_auto=False)
+    except Exception:
+        return lambda msg: print(_RE_TAGS_COR.sub("", msg))
+
+
+def imprimir(r):
+    p = _obter_impressor()
+    linha = "=" * 72
+    p(f"<cinza>{linha}</cinza>")
+    p(f"🩺 <azul>lbds-ambiente</azul> — <navy>lb-ds {r.get('lb_ds', {}).get('versao', '?')}</navy>")
+    p(f"<cinza>{linha}</cinza>")
+    lb = r.get("lb_ds", {})
+    req_py = "" if r.get("python_ok", True) else f"  <vermelho>✗ requer {r.get('requires_python')}</vermelho>"
+    p(f"🐍 Python      : <navy>{r['python']}</navy> <cinza>({r['executavel']})</cinza>{req_py}")
+    p(f"📦 lb-ds       : <navy>{lb.get('modo', '?')}</navy> <cinza>em {lb.get('local', '?')}</cinza>")
+    p(f"📄 Requisitos  : <cinza>{r.get('fonte_requisitos') or '—'}</cinza>")
+
+    p("\n<azul>## 📦 Pacotes</azul>")
     grupo_atual = None
-    for p in r["pacotes"]:
-        if p["grupo"] != grupo_atual:
-            grupo_atual = p["grupo"]
+    for item in r["pacotes"]:
+        if item["grupo"] != grupo_atual:
+            grupo_atual = item["grupo"]
             rotulo = "base" if grupo_atual == "base" else f"extra [{grupo_atual}]"
-            estado = "" if grupo_atual == "base" or p["exigido"] else "  (informativo — use --extras para exigir)"
-            print(f"\n  {rotulo}{estado}")
-        extra = f" — {p['detalhe']}" if p.get("detalhe") else ""
-        nota = f"  ({p['nota']})" if p.get("nota") else ""
-        print(f"   {SIMBOLO.get(p['status'], '?')} {p['pacote']:<24} {str(p.get('instalada') or '-'):<14} "
-              f"requer {p['requisito']:<12}{nota}{extra}")
+            estado = "" if grupo_atual == "base" or item["exigido"] else "  <cinza>(informativo — use --extras para exigir)</cinza>"
+            p(f"\n  <navy>{rotulo}</navy>{estado}")
+        st = item["status"]
+        simb = SIMBOLO.get(st, "?")
+        nome = f"{item['pacote']:<24}"
+        vers = f"{str(item.get('instalada') or '-'):<14}"
+        req = f"{item['requisito']:<12}"
+        nota = f"  <cinza>({item['nota']})</cinza>" if item.get("nota") else ""
+        extra = f" — {item['detalhe']}" if item.get("detalhe") else ""
+        if st == "ok":
+            p(f"   <verde>{simb}</verde> {nome} <verde>{vers}</verde> <cinza>requer {req}</cinza>{nota}")
+        elif st == "erro":
+            p(f"   <vermelho>{simb}</vermelho> <vermelho>{nome}</vermelho> <vermelho>{vers}</vermelho> <cinza>requer {req}</cinza>{nota}<vermelho>{extra}</vermelho>")
+        elif st == "aviso":
+            p(f"   <amarelo>{simb}</amarelo> <amarelo>{nome}</amarelo> <amarelo>{vers}</amarelo> <cinza>requer {req}</cinza>{nota}<amarelo>{extra}</amarelo>")
+        else:
+            p(f"   <cinza>{simb} {nome} {vers} requer {req}{extra}</cinza>")
 
     gpu = r.get("gpu")
     if gpu is not None:
-        print("\n## GPU")
+        p("\n<azul>## 🖥️  GPU</azul>")
         smi = gpu.get("nvidia_smi")
         if isinstance(smi, list):
             for g in smi:
-                print(f"   ✓ nvidia-smi: {g}")
+                p(f"   <verde>✓</verde> nvidia-smi: <navy>{g}</navy>")
         elif smi is not None:
-            print(f"   — nvidia-smi: {smi}")
+            if str(smi).startswith("erro:"):
+                p(f"   <amarelo>⚠</amarelo> nvidia-smi: <amarelo>{smi}</amarelo>")
+            else:
+                p(f"   <cinza>— nvidia-smi: {smi}</cinza>")
         t = gpu.get("torch")
         if isinstance(t, dict):
-            simb = "✓" if t.get("disponivel") else "—"
-            print(f"   {simb} torch {t.get('versao')} | CUDA {t.get('cuda') or '-'} | "
-                  f"GPU disponível: {'sim' if t.get('disponivel') else 'não'}"
-                  + (f" | {', '.join(t.get('gpus', []))}" if t.get("gpus") else ""))
+            gpus_txt = f" | <verde>{', '.join(t.get('gpus', []))}</verde>" if t.get("gpus") else ""
+            if t.get("disponivel"):
+                p(f"   <verde>✓</verde> torch <navy>{t.get('versao')}</navy> | CUDA <navy>{t.get('cuda') or '-'}</navy> | GPU disponível: <verde>sim</verde>{gpus_txt}")
+            else:
+                p(f"   <cinza>—</cinza> torch <navy>{t.get('versao')}</navy> | CUDA <cinza>{t.get('cuda') or '-'}</cinza> | GPU disponível: <amarelo>não</amarelo>")
         elif t is not None:
-            print(f"   — torch: {t}")
+            if str(t).startswith(("import ", "erro")):
+                p(f"   <amarelo>⚠</amarelo> torch: <amarelo>{t}</amarelo>")
+            else:
+                p(f"   <cinza>— torch: {t}</cinza>")
         if gpu.get("erro"):
-            print(f"   ⚠ {gpu['erro']}")
+            p(f"   <amarelo>⚠ {gpu['erro']}</amarelo>")
 
     v = r.get("variaveis", {})
-    print("\n## Variáveis de ambiente (só presença; valores não são exibidos)")
+    p("\n<azul>## 🔑 Variáveis de ambiente</azul> <cinza>(só presença; valores não são exibidos)</cinza>")
     if v.get("erro"):
-        print(f"   ⚠ falha na verificação: {v['erro']}")
+        p(f"   <amarelo>⚠ falha na verificação: {v['erro']}</amarelo>")
     else:
-        print(f"   arquivo .env: {v.get('arquivo_env') or 'não encontrado'}")
+        arq_env = f"<navy>{v['arquivo_env']}</navy>" if v.get("arquivo_env") else "<cinza>não encontrado</cinza>"
+        p(f"   📄 arquivo .env: {arq_env}")
         for aviso in v.get("avisos", []):
-            print(f"   {aviso}")
+            p(f"   <amarelo>⚠ {aviso}</amarelo>")
         for g in v.get("grupos", []):
-            print(f"\n  {g['grupo']}")
+            p(f"\n  <navy>{g['grupo']}</navy>")
             for item in g["variaveis"]:
                 if item["definida"]:
                     pasta = ""
                     if "pasta_existe" in item:
-                        pasta = " — pasta existe" if item["pasta_existe"] else " — ⚠ pasta não existe"
-                    print(f"   ✓ {item['variavel']:<28} definida ({item['origem']}){pasta}")
+                        pasta = " — <verde>pasta existe</verde>" if item["pasta_existe"] else " — <amarelo>⚠ pasta não existe</amarelo>"
+                    p(f"   <verde>✓</verde> {item['variavel']:<28} <verde>definida ({item['origem']})</verde>{pasta}")
                 else:
-                    print(f"   — {item['variavel']:<28} não definida  ({item['descricao']})")
+                    p(f"   <cinza>— {item['variavel']:<28} não definida  ({item['descricao']})</cinza>")
 
     if r.get("avisos"):
-        print("\n## Avisos")
+        p("\n<amarelo>## ⚠️  Avisos</amarelo>")
         for a in r["avisos"]:
-            print(f"   ⚠ {a}")
+            p(f"   <amarelo>⚠ {a}</amarelo>")
 
     cmds, notas = _comandos_correcao(r)
-    print("\n## Resultado")
+    p("\n<azul>## 📋 Resultado</azul>")
     if r["codigo_saida"] == 0:
-        print("   ✓ Ambiente pronto para o lb-ds"
-              + (f" (com os extras: {', '.join(r.get('extras_exigidos', []))})" if r.get("extras_exigidos") else "") + ".")
+        extras_txt = f" (com os extras: {', '.join(r.get('extras_exigidos', []))})" if r.get("extras_exigidos") else ""
+        p(f"   ✅ <verde>Ambiente pronto para o lb-ds{extras_txt}.</verde>")
     else:
-        print("   ✗ Há problemas " + ("na instalação base." if r["codigo_saida"] == 1 else "nos extras exigidos."))
+        onde = "na instalação base." if r["codigo_saida"] == 1 else "nos extras exigidos."
+        p(f"   ❌ <vermelho>Há problemas {onde}</vermelho>")
     if cmds:
-        print("\n   Para corrigir:")
+        p("\n   🛠️  <amarelo>Para corrigir:</amarelo>")
         for c in cmds:
-            print(f"     {c}")
+            p(f"     <navy>{c}</navy>")
     for n in notas:
-        print(f"   • {n}")
+        p(f"   💡 <cinza>{n}</cinza>")
 
 
 def main(argv=None) -> int:
