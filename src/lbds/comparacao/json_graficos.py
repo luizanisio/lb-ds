@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from typing import List, Optional
 from lbds.core.graficos import UtilGraficos, Cores
+from lbds.comparacao.rotulos import rotulo_da_coluna
 
 # ═════════════════════════════════════════════════════════════════════════
 # TRADUÇÕES PARA GRÁFICOS (pt = Português, en = English)
@@ -702,7 +703,7 @@ class JsonAnaliseGraficos:
                         if rotulos_modelos_ordenados:
                            for rotulo in rotulos_modelos_ordenados:
                                for col in colunas_sufixo:
-                                   if col.startswith(rotulo + '_'):
+                                   if rotulo_da_coluna(col, rotulos_modelos_ordenados) == rotulo:
                                        colunas_sufixo_ordenadas.append(col)
                                        aliases.append(col.rsplit('_', 1)[0])
                                        break
@@ -1151,7 +1152,7 @@ class JsonAnaliseGraficos:
             if rotulos:
                 for rotulo in rotulos:
                     for col in colunas_tipo:
-                        if col.startswith(rotulo + '_'):
+                        if rotulo_da_coluna(col, rotulos) == rotulo:
                             colunas_tipo_ordenadas.append(col)
                             aliases.append(col.rsplit('_', 1)[0])
                             break
@@ -1294,13 +1295,9 @@ class JsonAnaliseGraficos:
                 if df_global[col].dtype not in [np.int64, np.float64]:
                     continue
                 
-                # Identifica modelo e métrica usando rótulos conhecidos
-                modelo_identificado = None
-                for rotulo in rotulos_modelos:
-                    if col.startswith(rotulo + '_'):
-                        modelo_identificado = rotulo
-                        break
-                
+                # Identifica modelo e métrica usando rótulos conhecidos (o mais longo que casar)
+                modelo_identificado = rotulo_da_coluna(col, rotulos_modelos)
+
                 if modelo_identificado is None:
                     continue
                 
@@ -1378,12 +1375,11 @@ class JsonAnaliseGraficos:
                 # Formato esperado: rotulo_campo_metrica (ex: agentes_tema_P, base_p_tema_F1)
                 # Tenta identificar o modelo usando self.rotulos
                 campo_metrica = None
-                for rotulo in rotulos_modelos:
-                    if col.startswith(rotulo + '_'):
-                        # Remove o prefixo do modelo
-                        campo_metrica = col[len(rotulo) + 1:]
-                        break
-                
+                rotulo = rotulo_da_coluna(col, rotulos_modelos)
+                if rotulo:
+                    # Remove o prefixo do modelo
+                    campo_metrica = col[len(rotulo) + 1:]
+
                 if not campo_metrica:
                     continue
                 
@@ -1522,14 +1518,13 @@ class JsonAnaliseGraficos:
             for col in df_campos.columns:
                 if col == nome_campo_id:
                     continue
-                for modelo in rotulos_modelos:
-                    if col.startswith(modelo + '_'):
-                        resto = col[len(modelo) + 1:]  # campo_METRICA
-                        partes = resto.split('_')
-                        if len(partes) >= 2 and partes[-1] in ('P', 'R', 'F1'):
-                            campo = '_'.join(partes[:-1])
-                            campos_encontrados.add(campo)
-                        break
+                modelo = rotulo_da_coluna(col, rotulos_modelos)
+                if modelo:
+                    resto = col[len(modelo) + 1:]  # campo_METRICA
+                    partes = resto.split('_')
+                    if len(partes) >= 2 and partes[-1] in ('P', 'R', 'F1'):
+                        campo = '_'.join(partes[:-1])
+                        campos_encontrados.add(campo)
             
             # Para cada modelo+campo, extrai médias de P, R, F1
             for modelo in rotulos_modelos:
@@ -1716,7 +1711,7 @@ class JsonAnaliseGraficos:
             if rotulos:
                for rotulo in rotulos:
                    for col in colunas_sufixo:
-                       if col.startswith(rotulo + '_'):
+                       if rotulo_da_coluna(col, rotulos) == rotulo:
                            colunas_sufixo_ordenadas.append(col)
                            aliases.append(col.rsplit('_', 1)[0])
                            break
@@ -1853,18 +1848,24 @@ class JsonAnaliseGraficos:
         rotulos_modelos = modelos_unicos
         
         # Padrão: Modelo_campo_tecnica_metrica (ex: GPT4_(global)_rouge2_F1)
-        
+
+        # A lista acima é deduzida das colunas e pode ter nomes espúrios (ex.: "modelo_campo" vindo
+        # de "modelo_campo_sbert_medio_F1"). Com os rótulos reais (self.rotulos) vale o mais longo
+        # que casar; sem eles — ou se nenhum casar — mantém o primeiro que casar, na ordem.
+        try:
+            _rotulos_reais = list(self.rotulos or [])[1:]
+        except Exception:
+            _rotulos_reais = []
+
+        def _modelo_da_coluna(col):
+            return ((rotulo_da_coluna(col, _rotulos_reais) if _rotulos_reais else None)
+                    or next((r for r in rotulos_modelos if col.startswith(f'{r}_')), None))
+
         for col in df.columns[1:]:  # Pula coluna ID
             # Identifica qual modelo corresponde a esta coluna
-            modelo_encontrado = None
-            resto_col = None
-            
-            for rotulo in rotulos_modelos:
-                if col.startswith(f'{rotulo}_'):
-                    modelo_encontrado = rotulo
-                    resto_col = col[len(rotulo) + 1:]  # Remove "modelo_"
-                    break
-            
+            modelo_encontrado = _modelo_da_coluna(col)
+            resto_col = col[len(modelo_encontrado) + 1:] if modelo_encontrado else None  # Remove "modelo_"
+
             if modelo_encontrado is None:
                 continue  # Não conseguiu identificar o modelo
             
@@ -2055,7 +2056,7 @@ class JsonAnaliseGraficos:
                         # Busca coluna que começa com este rótulo
                         col_modelo = None
                         for col in colunas:
-                            if col.startswith(f'{rotulo}_'):
+                            if rotulo_da_coluna(col, rotulos_modelos) == rotulo:
                                 col_modelo = col
                                 break
                         
@@ -2185,13 +2186,22 @@ class JsonAnaliseGraficos:
                     modelos_ordenados.append(m)
         else:
             modelos_ordenados = modelos_unicos
-        
+
+        # modelos_unicos é deduzido das colunas e pode ter nomes espúrios (ex.: "modelo_campo_sbert"
+        # vindo de "modelo_campo_sbert_medio_F1"). Com os rótulos do YAML vale o mais longo que
+        # casar; sem eles — ou se nenhum casar — mantém o primeiro que casar, na ordem.
+        _rotulos_reais = list(rotulos_modelos_ordenados or [])
+
+        def _modelo_da_coluna(col):
+            return ((rotulo_da_coluna(col, _rotulos_reais) if _rotulos_reais else None)
+                    or next((m for m in modelos_ordenados if col.startswith(f'{m}_')), None))
+
         for campo, tecnicas in estrutura.items():
             for tecnica, metricas in tecnicas.items():
                 for metrica, colunas in metricas.items():
                     if not colunas:
                         continue
-                    
+
                     # Nome da técnica para arquivo
                     tecnica_nome = {
                         'bertscore': 'BERTScore',
@@ -2220,7 +2230,7 @@ class JsonAnaliseGraficos:
                         # Busca coluna que começa com este modelo
                         col_modelo = None
                         for col in colunas:
-                            if col.startswith(f'{modelo}_'):
+                            if _modelo_da_coluna(col) == modelo:
                                 col_modelo = col
                                 break
                         

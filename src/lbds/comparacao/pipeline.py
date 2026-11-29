@@ -246,25 +246,34 @@ def configurar_metricas(config_yaml, base_dir="", pasta_modelos_ativa=""):
         'bertscore': (a_bert, v_bert)
     }
     
-    # Resolve modelos locais (tenta encontrar cópia local; se não existir, será baixado do HuggingFace)
+    # Resolve modelos locais (tenta encontrar cópia local; se não existir, usa o Hugging Face:
+    # cache local ou download). Não usa resolver_caminho(): ele avisa "Caminho será criado",
+    # o que não se aplica a modelos.
+    def _copia_local_modelo(v):
+        # Mesma regra do resolver_caminho: pasta_modelos ativa se houver; senão, a pasta do YAML
+        candidato = os.path.normpath(os.path.join(pasta_modelos_ativa or base_dir, v))
+        return candidato if os.path.exists(candidato) else None
+
     if config_final['modelos_sbert']:
         for k, v in config_final['modelos_sbert'].items():
+            if k.endswith('_alias'):
+                continue  # rótulo de exibição (ex.: medio_alias: STJIris), não é modelo
             if v and not os.path.isabs(v) and not v.startswith(("hf://", "huggingface://")):
-                v_res = resolver_caminho(v, base_dir, pasta_modelos_ativa, obrigatorio=False)
-                if os.path.exists(v_res):
+                v_res = _copia_local_modelo(v)
+                if v_res:
                     config_final['modelos_sbert'][k] = v_res
                     print(f"   ✅ SBERT [{k}]: cópia local encontrada em {v_res}")
                 else:
-                    print(f"   ℹ️  SBERT [{k}]: modelo '{v}' não encontrado localmente, será baixado do HuggingFace Hub")
-                    
+                    print(f"   ℹ️  SBERT [{k}]: '{v}' sem cópia local em pastas_modelos; será carregado do Hugging Face (cache ou download)")
+
     v_bert = config_final['modelo_bertscore']
     if v_bert and not os.path.isabs(v_bert) and not v_bert.startswith(("hf://", "huggingface://")):
-        v_res = resolver_caminho(v_bert, base_dir, pasta_modelos_ativa, obrigatorio=False)
-        if os.path.exists(v_res):
+        v_res = _copia_local_modelo(v_bert)
+        if v_res:
             config_final['modelo_bertscore'] = v_res
             print(f"   ✅ BERTScore: cópia local encontrada em {v_res}")
         else:
-            print(f"   ℹ️  BERTScore: modelo '{v_bert}' não encontrado localmente, será baixado do HuggingFace Hub")
+            print(f"   ℹ️  BERTScore: '{v_bert}' sem cópia local em pastas_modelos; será carregado do Hugging Face (cache ou download)")
     
     
     # Ajuste para teste rápido (desativa BERTScore e SBERT)

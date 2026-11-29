@@ -90,6 +90,7 @@ from lbds.core.graficos import UtilGraficos, Cores
 from lbds.comparacao.json_graficos import JsonAnaliseGraficos, traduzir_rotulos, _TRADUCOES
 from lbds.comparacao.json_dados import JsonAnaliseDados
 from lbds.comparacao.json_relatorio import JsonAnaliseRelatorio
+from lbds.comparacao.rotulos import rotulo_da_coluna
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
@@ -1631,15 +1632,10 @@ class JsonAnaliseDataFrame():
             # Formato global: rotulo_metrica (ex: agentes_gpt5_P, base_gemma3(12)_R)
             # Formato campo: rotulo_campo_metrica (ex: agentes_gpt5_notas_P)
             
-            # Tenta identificar qual rótulo corresponde a esta coluna
-            modelo_identificado = None
+            # Tenta identificar qual rótulo corresponde a esta coluna (o mais longo que casar)
             rotulos_modelos = self.rotulos[1:] if len(self.rotulos) > 1 else []  # Exclui 'id'
-            
-            for rotulo in rotulos_modelos:
-                if col.startswith(rotulo + '_'):
-                    modelo_identificado = rotulo
-                    break
-            
+            modelo_identificado = rotulo_da_coluna(col, rotulos_modelos)
+
             if modelo_identificado is None:
                 continue  # Não conseguiu identificar o modelo, ignora
             
@@ -1709,7 +1705,7 @@ class JsonAnaliseDataFrame():
                 
                 # Adiciona outras métricas não classificadas para este rotulo
                 for col in df.columns:
-                    if col.startswith(f'{rotulo}_') and col not in colunas_ordenadas:
+                    if rotulo_da_coluna(col, rotulos_modelos) == rotulo and col not in colunas_ordenadas:
                         colunas_ordenadas.append(col)
         
         else:  # tipo == 'campos'
@@ -1720,13 +1716,9 @@ class JsonAnaliseDataFrame():
                 if col == nome_campo_id:
                     continue
                 
-                # Identifica qual rotulo corresponde a esta coluna
-                modelo_identificado = None
-                for rotulo in rotulos_modelos:
-                    if col.startswith(rotulo + '_'):
-                        modelo_identificado = rotulo
-                        break
-                
+                # Identifica qual rotulo corresponde a esta coluna (o mais longo que casar)
+                modelo_identificado = rotulo_da_coluna(col, rotulos_modelos)
+
                 if modelo_identificado is None:
                     continue
                 
@@ -1834,12 +1826,13 @@ class JsonAnaliseDataFrame():
         # Agrupa colunas por modelo e tipo (formato: modelo_metrica ou modelo_agente_metrica)
         colunas_ordenadas = [nome_campo_id]
         
-        # Identifica todos os modelos únicos
+        # Identifica todos os modelos únicos pelo rótulo mais longo que casar (rótulos podem
+        # conter "_"); sem rótulo conhecido, cai na primeira parte antes do "_".
+        rotulos_conhecidos = self.rotulos[1:] if len(self.rotulos) > 1 else []
         modelos = set()
         for col in colunas_manter[1:]:  # Pula id_peca
             if '_' in col:
-                # Extrai modelo (primeira parte antes do _)
-                modelo = col.split('_')[0]
+                modelo = rotulo_da_coluna(col, rotulos_conhecidos) or col.split('_')[0]
                 modelos.add(modelo)
         
         # Para cada modelo, ordena colunas:
@@ -1855,26 +1848,29 @@ class JsonAnaliseDataFrame():
                     colunas_ordenadas.append(col_nome)
             
             # Segundo: métricas de bytes por campo (*_BYTES)
-            colunas_bytes = [col for col in colunas_manter 
-                           if col.startswith(f'{modelo}_') 
+            def _do_modelo(col):
+                return (rotulo_da_coluna(col, list(modelos) + rotulos_conhecidos) or col.split('_')[0]) == modelo
+
+            colunas_bytes = [col for col in colunas_manter
+                           if _do_modelo(col)
                            and col.endswith('_BYTES')
                            and col not in colunas_ordenadas]
             for col in sorted(colunas_bytes):
                 colunas_ordenadas.append(col)
-            
+
             # Terceiro: métricas por agente (identificadas por ter mais de 2 underscores ou nome de agente)
-            colunas_agente = [col for col in colunas_manter 
-                            if col.startswith(f'{modelo}_') 
+            colunas_agente = [col for col in colunas_manter
+                            if _do_modelo(col)
                             and col not in colunas_ordenadas
                             and not col.endswith('_BYTES')]
-            
+
             # Agrupa por agente
             agentes = {}
             for col in colunas_agente:
-                # Formato: modelo_AgenteNome_metrica
-                partes = col.split('_', 2)  # Divide em no máximo 3 partes
-                if len(partes) == 3:
-                    _, agente, metrica = partes
+                # Formato: modelo_AgenteNome_metrica (o modelo pode conter "_")
+                partes = col[len(modelo) + 1:].split('_', 1)
+                if len(partes) == 2:
+                    agente, metrica = partes
                     if agente not in agentes:
                         agentes[agente] = []
                     agentes[agente].append((col, metrica))
@@ -2817,11 +2813,14 @@ class JsonAnaliseDataFrame():
         
         stats = []
         
+        rotulos_conhecidos = self.rotulos[1:] if len(self.rotulos) > 1 else []
         for modelo in modelos:
-            colunas_modelo = [c for c in self._resultados.columns if c.startswith(f'{modelo}_')]
-            
+            # Rótulo mais longo que casar: as colunas de "puil_lora_full" não são de "puil_lora"
+            colunas_modelo = [c for c in self._resultados.columns
+                              if rotulo_da_coluna(c, rotulos_conhecidos + [modelo]) == modelo]
+
             for col in colunas_modelo:
-                metrica = col.replace(f'{modelo}_', '')
+                metrica = col[len(modelo) + 1:]
                 
                 valores = self._resultados[col].dropna()
                 if len(valores) == 0:

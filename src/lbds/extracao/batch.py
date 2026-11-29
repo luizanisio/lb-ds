@@ -2891,10 +2891,13 @@ Retomada: itens já processados com sucesso são ignorados automaticamente.
             f"({e.recusados} item(ns) recusado(s), seguem pendentes): {e}"
         )
     except KeyboardInterrupt:
+        codigo_saida = 130  # convenção para SIGINT: a extração não terminou
         print("\n\n⚠️  Interrompido pelo usuário.")
         print("   Os resultados parciais foram salvos.")
         print(f"   Execute novamente para continuar de onde parou.")
     except Exception as e:
+        # Sem isto o processo terminava com 0 e scripts/jobs (Slurm) tratavam a falha como sucesso
+        codigo_saida = 1
         print(f"\n❌ Erro: {e}")
         import traceback
         traceback.print_exc()
