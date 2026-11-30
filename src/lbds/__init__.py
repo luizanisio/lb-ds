@@ -5,11 +5,13 @@ validação de juízes LLM contra avaliadores humanos.
 Ferramentas de linha de comando:
     lbds-extrair   extração em lote via APIs remotas ou vLLM local
     lbds-comparar  comparação de extrações, estatística frequentista e bayesiana
+    lbds-treinar   treinamento de LLMs (LoRA/QLoRA, Full FT, curriculum, fusão)
+    lbds-predizer  informações, predições e merge de modelos treinados
     lbds-avaliar   validação de avaliações Likert (juiz LLM × humanos)
     lbds-ambiente  verifica pacotes, GPU/CUDA e variáveis de ambiente
     lbds-exemplos  baixa a pasta de exemplos do GitHub (sem git clone)
 
-Também disponíveis como ``python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>``.
+Também disponíveis como ``python -m lbds <extrair|comparar|treinar|predizer|avaliar|ambiente|exemplos>``.
 
 Extraído do projeto https://github.com/luizanisio/llms (ver README).
 """

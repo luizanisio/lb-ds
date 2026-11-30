@@ -233,3 +233,6 @@ exemplos/*/saidas/modelo_api.parquet
 *.yaml.lock
 # saídas dos testes
 tests/_teste_estatistica/
+
+TODO_REVISAO_IDENTIFICACAO_TECNICAS.md
+TODO_CORRECAO_RETOMADA.md

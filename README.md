@@ -1,18 +1,18 @@
 # lb-ds
 
-Pacote de apoio a experimentos com LLMs voltado para extração estruturada em lote,
-comparação multi-métrica de extrações contra um gabarito e validação de juízes LLM
-frente a avaliadores humanos.
+Pacote de apoio a experimentos com LLMs voltado para treinamento (LoRA/QLoRA, Full FT e
+curriculum), extração estruturada em lote, comparação multi-métrica de extrações contra um
+gabarito e validação de juízes LLM frente a avaliadores humanos.
 
-> Este pacote faz parte de um experimento de mestrado em fase de finalização. Os códigos utilizados no treinamento dos modelos encontram-se no repositório [`llms`](https://github.com/luizanisio/llms).
+> Este pacote faz parte de um experimento de mestrado em fase de finalização. Os YAMLs, os dados e os resultados dos experimentos encontram-se no repositório [`llms`](https://github.com/luizanisio/llms).
 
-*Research package for batch structured extraction with LLMs (remote APIs or local vLLM),
-multi-metric comparison of JSON/text extractions against a reference (ROUGE, Levenshtein,
+*Research package for LLM fine-tuning (LoRA/QLoRA, full fine-tuning, curriculum learning),
+batch structured extraction with LLMs (remote APIs or local vLLM), multi-metric comparison of JSON/text extractions against a reference (ROUGE, Levenshtein,
 BERTScore, SBERT) with frequentist and Bayesian statistics (Friedman/Nemenyi,
 Wilcoxon-Holm, baycomp/ROPE), and validation of LLM-as-a-judge Likert ratings against
 human experts (weighted κ, calibrated ROPE).*
 
-> *Developed as part of a master's thesis experiment in its final stage. The training code is available in the [`llms`](https://github.com/luizanisio/llms) repository.*
+> *Developed as part of a master's thesis experiment in its final stage. The experiment configurations, data and results are available in the [`llms`](https://github.com/luizanisio/llms) repository.*
 
 **🧪 Pipeline de pesquisa**
 
@@ -25,6 +25,16 @@ human experts (weighted κ, calibrated ROPE).*
 `lbds-extrair` e `lbds-comparar` recebem o YAML como argumento posicional ou `--config`;
 `lbds-avaliar` é configurado por parâmetros de linha de comando.
 
+**🏋️ Treinamento** (extra `[treino]`, GPU NVIDIA)
+
+| Comando | Para quê |
+|---|---|
+| 🏋️ `lbds-treinar` | Fine-tuning configurado por YAML: LoRA/QLoRA e Full FT, curriculum em etapas, descongelamento progressivo e modo fusão, com checkpoints, retomada, relatórios e gráficos do treino |
+| 🔮 `lbds-predizer` | Informações e estatísticas do treino, predições com HF, vLLM ou Ollama e merge LoRA + base |
+
+As duas recebem o YAML como argumento posicional ou `--config`. O modelo treinado pode ser
+usado pelo `lbds-extrair` (vLLM local) para gerar as extrações que o `lbds-comparar` avalia.
+
 **🛠️ Ambiente e exemplos**
 
 | Comando | Para quê |
@@ -32,7 +42,7 @@ human experts (weighted κ, calibrated ROPE).*
 | 🩺 `lbds-ambiente` | Verifica pacotes (versões e import), GPU/CUDA e variáveis de ambiente, e mostra o que instalar |
 | 📦 `lbds-exemplos` | Copia a pasta [`exemplos/`](https://github.com/luizanisio/lb-ds/tree/main/exemplos/) do GitHub para um diretório local, sem precisar clonar o repositório |
 
-Todas também rodam como `python -m lbds <extrair|comparar|avaliar|ambiente|exemplos>`.
+Todas também rodam como `python -m lbds <extrair|comparar|treinar|predizer|avaliar|ambiente|exemplos>`.
 
 ## ⚙️ Instalação
 
@@ -41,8 +51,14 @@ pip install lb-ds                 # base leve, sem PyTorch: APIs remotas (OpenRo
 pip install "lb-ds[bert]"         # + BERTScore e SBERT (instala torch/transformers)
 pip install "lb-ds[vllm]"         # + extração local em GPU com vLLM
 pip install "lb-ds[apis-extras]"  # + SDK do Together (prefixo tg:)
+pip install "lb-ds[treino]"       # + treinamento (transformers, peft, trl...; instale antes o PyTorch com CUDA)
 pip install "lb-ds[completo]"     # todos os extras acima
 ```
+
+O extra `[treino]` não instala o PyTorch: instale antes a build com CUDA adequada à GPU
+(ex.: `pip install torch --index-url https://download.pytorch.org/whl/cu128`), senão o pip pode
+trazer uma build só para CPU. O `liger-kernel` (recomendado) e o `flash-attn` (opcional) também
+ficam de fora; o [`docs/treinamento.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento.md) traz os comandos.
 
 Versão de desenvolvimento (direto do GitHub):
 
@@ -61,7 +77,8 @@ Execução pontual sem instalação fixa (modo base): `uvx --from lb-ds lbds-com
 
 ```bash
 lbds-ambiente                  # base + estado dos extras, GPU e variáveis de ambiente
-lbds-ambiente --extras bert    # exige também o extra [bert] (ou: vllm, apis-extras, todos)
+lbds-ambiente --extras bert    # exige também o extra [bert] (ou: vllm, apis-extras, treino, todos)
+lbds-ambiente --extras treino  # perfil de treino: pacotes, GPU, backends SDPA e variáveis do treino
 lbds-ambiente --json           # saída para automação
 ```
 
@@ -151,6 +168,9 @@ lbds-comparar --init minha_comparacao.yaml --formato pasta   # entradas em pasta
 | [`docs/regras_campos_vazios.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/regras_campos_vazios.md) | como campos vazios ou ausentes são pontuados |
 | [`docs/util_bertscore.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/util_bertscore.md) | BERTScore com cache e janela deslizante |
 | [`docs/util_est_bayesiana_heatmap.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/util_est_bayesiana_heatmap.md) | leitura dos heatmaps bayesianos |
+| [`docs/treinamento.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento.md) | treinamento e predição: YAML, curriculum, LoRA/Full FT, VRAM |
+| [`docs/treinamento_unfreeze_fusao.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento_unfreeze_fusao.md) | descongelamento progressivo e modo fusão |
+| [`docs/treinamento_ollama.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento_ollama.md) | exportação do modelo treinado para o Ollama |
 
 ## Uso como biblioteca
 
@@ -162,8 +182,8 @@ from lbds.extracao.clientes_api import get_resposta
 ```
 
 Importar os módulos não carrega torch nem vLLM. As dependências pesadas só são carregadas
-quando uma métrica neural ou o motor vLLM é usado, e a mensagem de erro indica o extra que
-falta instalar.
+quando uma métrica neural, o motor vLLM ou o motor de treino (`lbds.treinamento.trainer`) é
+usado, e a mensagem de erro indica o extra que falta instalar.
 
 ## 🔁 Reprodutibilidade
 
@@ -177,8 +197,9 @@ falta instalar.
 Este pacote foi extraído do projeto de pesquisa [`llms`](https://github.com/luizanisio/llms)
 (fine-tuning e avaliação de LLMs para extração de informações jurídicas), a partir do commit
 `c33e9ce`. O código anterior à separação permanece naquele repositório, na tag `pre-lbds`.
-O projeto `llms` mantém o pipeline de treinamento e usa este pacote para extração, comparação
-e avaliação.
+Na versão 0.2.0, o pipeline de treinamento (`src/treinar*.py` do `llms`, até a tag
+`pre-lbds-treino`) passou a fazer parte deste pacote como `lbds.treinamento`. O projeto `llms`
+mantém os YAMLs, o preparo dos corpora e os resultados dos experimentos.
 
 ## Citação
 

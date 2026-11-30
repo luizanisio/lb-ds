@@ -106,3 +106,23 @@ def test_imprimir_funciona_sem_print_utils(monkeypatch, capsys):
     assert "Resultado" in saida
     for tag in ("<verde>", "<azul>", "<cinza>", "<vermelho>", "<amarelo>", "<navy>"):
         assert tag not in saida
+
+
+def test_extra_treino_com_implicitos_e_recomendados():
+    requisitos, _, _, _ = ambiente.carregar_requisitos()
+    grupos = ambiente.agrupar(requisitos)
+    treino = grupos["treino"]
+    assert {"transformers", "peft", "trl", "datasets", "bitsandbytes"} <= set(treino)
+    assert "torch" in treino                                   # implícito (instalado antes, com CUDA)
+    assert {"liger-kernel", "flash-attn"} <= set(treino)       # recomendados
+    assert "trl" in grupos["completo"]
+
+
+def test_recomendado_ausente_gera_aviso_e_nao_erro(monkeypatch):
+    monkeypatch.setitem(CFG.PACOTES_RECOMENDADOS, "treino", ["pacote-recomendado-inexistente"])
+    monkeypatch.setitem(CFG.DICAS, "pacote-recomendado-inexistente", "dica do recomendado")
+    grupos = {"base": {}, "treino": {"pacote-recomendado-inexistente": "", "pacote-obrigatorio-inexistente": ">=1"}}
+    res = {p["pacote"]: p for p in ambiente.verificar_pacotes(grupos, {"base", "treino"}, importar=False)}
+    assert res["pacote-recomendado-inexistente"]["status"] == "aviso"
+    assert res["pacote-recomendado-inexistente"]["dica"] == "dica do recomendado"
+    assert res["pacote-obrigatorio-inexistente"]["status"] == "erro"

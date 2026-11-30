@@ -6,7 +6,8 @@ Roda em um interpretador novo para que imports de outros testes não interfiram.
 import subprocess
 import sys
 
-PESADOS = ["torch", "vllm", "bert_score", "sentence_transformers", "transformers"]
+PESADOS = ["torch", "vllm", "bert_score", "sentence_transformers", "transformers",
+           "trl", "peft", "datasets", "bitsandbytes"]
 
 MODULOS = [
     "lbds",
@@ -24,6 +25,28 @@ MODULOS = [
     "lbds.comparacao.baycomp_runner",
     "lbds.avaliacao.pipeline",
     "lbds.avaliacao.graficos",
+    "lbds.extracao.revisar_saidas",
+    # treinamento: tudo, menos o motor (trainer), model_loader e chat_templates
+    "lbds.treinamento",
+    "lbds.treinamento.cli",
+    "lbds.treinamento.avaliar",
+    "lbds.treinamento.actions",
+    "lbds.treinamento.export",
+    "lbds.treinamento.predicoes",
+    "lbds.treinamento.config",
+    "lbds.treinamento.dataset",
+    "lbds.treinamento.datasets_relatorio",
+    "lbds.treinamento.dicas",
+    "lbds.treinamento.fusao",
+    "lbds.treinamento.graficos",
+    "lbds.treinamento.historico",
+    "lbds.treinamento.logging",
+    "lbds.treinamento.monitor",
+    "lbds.treinamento.pipeline",
+    "lbds.treinamento.report",
+    "lbds.treinamento.to_ollama",
+    "lbds.treinamento.consolidar_graficos",
+    "lbds.treinamento.tiktoken_utils",
 ]
 
 

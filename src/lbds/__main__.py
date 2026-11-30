@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Despachante: ``python -m lbds <extrair|comparar|avaliar|ambiente|exemplos> [argumentos]``."""
+"""Despachante: ``python -m lbds <extrair|comparar|treinar|predizer|avaliar|ambiente|exemplos> [argumentos]``."""
 
 import sys
 
@@ -8,6 +8,8 @@ from lbds import __version__
 _SUBCOMANDOS = {
     "extrair": ("lbds.extracao.batch", "Extração em lote (APIs remotas ou vLLM local)"),
     "comparar": ("lbds.comparacao.pipeline", "Comparação de extrações e estatística"),
+    "treinar": ("lbds.treinamento.cli", "Treinamento de LLMs (LoRA/QLoRA, Full FT, curriculum)"),
+    "predizer": ("lbds.treinamento.avaliar", "Informações, predições e merge de modelos treinados"),
     "avaliar": ("lbds.avaliacao.pipeline", "Validação Likert: juiz LLM × humanos"),
     "ambiente": ("lbds.ambiente", "Verifica pacotes, GPU e variáveis de ambiente"),
     "exemplos": ("lbds.exemplos", "Baixa a pasta de exemplos do GitHub"),

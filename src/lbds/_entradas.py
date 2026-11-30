@@ -30,6 +30,14 @@ def extrair():
     sys.exit(executar("lbds.extracao.batch"))
 
 
+def treinar():
+    sys.exit(executar("lbds.treinamento.cli"))
+
+
+def predizer():
+    sys.exit(executar("lbds.treinamento.avaliar"))
+
+
 def avaliar():
     sys.exit(executar("lbds.avaliacao.pipeline"))
 
