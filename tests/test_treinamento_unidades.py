@@ -328,6 +328,7 @@ def test_historico_registra_eventos(tmp_path):
 
 
 def test_template_ollama():
+    pytest.importorskip("transformers")  # to_ollama lê o MODEL_TEMPLATE_MAP de chat_templates (stack de treino)
     from lbds.treinamento.to_ollama import detectar_template_ollama
     nome, template = detectar_template_ollama("Qwen2.5-0.5B-Instruct")
     assert nome and "{{" in template
