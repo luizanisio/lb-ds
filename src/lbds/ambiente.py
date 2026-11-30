@@ -15,6 +15,7 @@ linha de erro no relatório, não uma falha do verificador.
 Uso:
     lbds-ambiente                      # base + estado dos extras
     lbds-ambiente --extras bert        # exige também o extra [bert]
+    lbds-ambiente --extras treino      # perfil de treino (lbds-treinar, lbds-predizer)
     lbds-ambiente --extras todos --json
     python -m lbds ambiente
 
@@ -162,6 +163,9 @@ def agrupar(requisitos):
     for extra, implicitos in CFG.PACOTES_IMPLICITOS.items():
         for nome in implicitos:
             grupos.setdefault(extra, {}).setdefault(normalizar(nome), "")
+    for extra, recomendados in CFG.PACOTES_RECOMENDADOS.items():
+        for nome in recomendados:
+            grupos.setdefault(extra, {}).setdefault(normalizar(nome), "")
     return grupos
 
 
@@ -250,17 +254,22 @@ def verificar_pacotes(grupos: dict, exigidos: set, importar: bool):
             continue
         exigido = grupo in exigidos
         for nome, spec in sorted(grupos[grupo].items()):
-            item = {"grupo": grupo, "pacote": nome, "requisito": spec or "(qualquer)",
-                    "testada": CFG.VERSOES_TESTADAS.get(nome, ""), "exigido": exigido}
+            # recomendado: a falta ou falha vira aviso, nunca erro (não muda o código de saída)
+            recomendado = nome in CFG.PACOTES_RECOMENDADOS.get(grupo, ())
+            falha = "aviso" if recomendado else "erro"
+            item = {"grupo": grupo, "pacote": nome,
+                    "requisito": spec or ("(recomendado)" if recomendado else "(qualquer)"),
+                    "testada": CFG.VERSOES_TESTADAS.get(nome, ""), "exigido": exigido,
+                    "recomendado": recomendado}
             try:
                 instalada = versao_instalada(nome)
                 item["instalada"] = instalada
                 if instalada is None:
-                    item.update(status="erro" if exigido else "ausente", detalhe="não instalado")
+                    item.update(status=falha if exigido else "ausente", detalhe="não instalado")
                 else:
                     ok = satisfaz(instalada, spec)
                     if ok is False:
-                        item.update(status="erro" if exigido else "aviso",
+                        item.update(status=falha if exigido else "aviso",
                                     detalhe=f"versão {instalada} não atende {spec}")
                     else:
                         item.update(status="ok" if ok else "aviso",
@@ -272,13 +281,14 @@ def verificar_pacotes(grupos: dict, exigidos: set, importar: bool):
                                 modulo, CFG.TIMEOUT_IMPORT_PESADO if pesado else CFG.TIMEOUT_IMPORT)
                             item["import"] = msg
                             if not importou:
-                                item.update(status="erro", detalhe=f"instalado, mas o import falha: {msg}")
+                                item.update(status=falha, detalhe=f"instalado, mas o import falha: {msg}")
                         testada = item["testada"]
                         if testada and item["status"] == "ok" and _tupla(instalada)[:2] != _tupla(testada)[:2]:
                             item["nota"] = f"validado com {testada}"
             except Exception as e:  # nunca interromper o relatório
-                item.update(status="erro" if exigido else "aviso", detalhe=f"falha na verificação: {e}")
-            if nome in CFG.DICAS and item.get("status") == "erro":
+                item.update(status=falha if exigido else "aviso", detalhe=f"falha na verificação: {e}")
+            if nome in CFG.DICAS and (item.get("status") == "erro"
+                                      or (recomendado and exigido and item.get("status") == "aviso")):
                 item["dica"] = CFG.DICAS[nome]
             resultados.append(item)
     return resultados
@@ -309,8 +319,14 @@ def verificar_gpu():
         info["torch"] = f"erro ao localizar: {e}"
         return info
     codigo = ("import json, torch; ok = torch.cuda.is_available(); "
+              "props = [torch.cuda.get_device_properties(i) for i in range(torch.cuda.device_count())] if ok else []; "
+              "b = torch.backends.cuda; "
+              "sdpa = {'flash': b.flash_sdp_enabled(), 'mem_efficient': b.mem_efficient_sdp_enabled(), "
+              "'math': b.math_sdp_enabled()} if ok else {}; "
               "print(json.dumps({'versao': torch.__version__, 'cuda': torch.version.cuda, 'disponivel': ok, "
-              "'gpus': [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())] if ok else []}))")
+              "'gpus': [p.name for p in props], "
+              "'memoria_gb': [round(p.total_memory / 1024**3, 1) for p in props], "
+              "'compute': [f'{p.major}.{p.minor}' for p in props], 'sdpa': sdpa}))")
     try:
         r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True,
                            timeout=CFG.TIMEOUT_IMPORT_PESADO, env={**os.environ, "PYTHONWARNINGS": "ignore"})
@@ -503,6 +519,16 @@ def imprimir(r):
             gpus_txt = f" | <verde>{', '.join(t.get('gpus', []))}</verde>" if t.get("gpus") else ""
             if t.get("disponivel"):
                 p(f"   <verde>✓</verde> torch <navy>{t.get('versao')}</navy> | CUDA <navy>{t.get('cuda') or '-'}</navy> | GPU disponível: <verde>sim</verde>{gpus_txt}")
+                for i, (nome, mem, cc) in enumerate(zip(t.get("gpus", []), t.get("memoria_gb", []), t.get("compute", []))):
+                    p(f"   <verde>✓</verde> GPU[{i}] <navy>{nome}</navy> | {mem} GB | compute {cc}")
+                sdpa = t.get("sdpa") or {}
+                if sdpa:
+                    estados = " | ".join(f"{k} {'<verde>ativo</verde>' if v else '<amarelo>inativo</amarelo>'}"
+                                         for k, v in sdpa.items())
+                    simb = "<verde>✓</verde>" if sdpa.get("flash") else "<amarelo>⚠</amarelo>"
+                    p(f"   {simb} SDPA (PyTorch): {estados}")
+                    if sdpa.get("flash"):
+                        p("     <cinza>sem o pacote flash-attn, o treino usa SDPA no Full FT (full_com_sdpa: true) e eager no LoRA</cinza>")
             else:
                 p(f"   <cinza>—</cinza> torch <navy>{t.get('versao')}</navy> | CUDA <cinza>{t.get('cuda') or '-'}</cinza> | GPU disponível: <amarelo>não</amarelo>")
         elif t is not None:

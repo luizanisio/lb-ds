@@ -11,6 +11,9 @@
 | [`util_est_bayesiana_heatmap.md`](util_est_bayesiana_heatmap.md) | Guia de leitura do heatmap bayesiano e do gráfico de diferenças: cores, classificação das células, armadilhas e como gerar as figuras pela API |
 | [`regras_campos_vazios.md`](regras_campos_vazios.md) | Como campos vazios ou ausentes são pontuados nas métricas (ambos vazios = 1,0; só um vazio = 0,0) |
 | [`util_bertscore.md`](util_bertscore.md) | BERTScore: janela deslizante para textos longos, cache em disco e variáveis de ambiente |
+| [`treinamento.md`](treinamento.md) | Como usar o `lbds-treinar` e o `lbds-predizer`: instalação do extra `[treino]`, YAML de treino, curriculum, LoRA/QLoRA e Full FT, checkpoints, otimizações de VRAM e predição |
+| [`treinamento_unfreeze_fusao.md`](treinamento_unfreeze_fusao.md) | Descongelamento progressivo (unfreeze) e modo fusão: etapas num único `trainer.train()`, gating de LR por camada e escolha do melhor checkpoint global |
+| [`treinamento_ollama.md`](treinamento_ollama.md) | Exportação do modelo treinado para o Ollama: merge LoRA + base, GGUF e `Modelfile` |
 
 ## 📊 Estatísticas do `lbds-comparar`
 

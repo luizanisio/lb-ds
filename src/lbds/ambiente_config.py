@@ -10,6 +10,7 @@ de cada extra). Para incluir um pacote ou mudar uma versão mínima, edite só o
 * ``DICAS``: orientação extra exibida quando o pacote falta ou falha;
 * ``PACOTES_IMPLICITOS``: pacotes que um extra usa sem declarar no pyproject
   (ex.: torch, trazido pelo bert-score ou pelo vLLM);
+* ``PACOTES_RECOMENDADOS``: pacotes opcionais de um extra (a falta gera aviso, não erro);
 * ``VARIAVEIS``: variáveis de ambiente verificadas (só presença, nunca o valor).
 
 Só biblioteca padrão: este módulo é lido mesmo em ambientes quebrados.
@@ -26,6 +27,10 @@ NOMES_IMPORT = {
     "adjusttext": "adjustText",
     "bert-score": "bert_score",
     "sentence-transformers": "sentence_transformers",
+    "liger-kernel": "liger_kernel",
+    "flash-attn": "flash_attn",
+    "huggingface-hub": "huggingface_hub",
+    "hf-transfer": "hf_transfer",
 }
 
 #: versões com que o lb-ds foi validado (comparação informativa, não bloqueia)
@@ -44,6 +49,14 @@ VERSOES_TESTADAS = {
     "torch": "2.10.0",
     "transformers": "4.57.6",
     "vllm": "0.18.1",
+    "peft": "0.19.1",
+    "trl": "1.7.0",
+    "datasets": "5.0.1",
+    "accelerate": "1.14.0",
+    "bitsandbytes": "0.49.2",
+    "tiktoken": "0.9.0",
+    "liger-kernel": "0.8.0",
+    "triton": "3.6.0",
 }
 
 #: orientação adicional por pacote
@@ -52,16 +65,32 @@ DICAS = {
     "vllm": "O vLLM exige GPU NVIDIA e traz um torch fixo; em ambiente de treino já configurado, não instale o extra.",
     "bert-score": "Métricas BERTScore. Os modelos são baixados do HuggingFace na primeira execução.",
     "sentence-transformers": "Métricas SBERT. Os modelos são baixados do HuggingFace na primeira execução.",
+    "bitsandbytes": "Quantização 4/8 bits (QLoRA); requer GPU NVIDIA.",
+    "liger-kernel": "Recomendado (liger_kernel: true nos YAMLs): fused CE + RoPE + RMSNorm, ~40% menos "
+                    "VRAM de pico. Com liger_kernel: true e o pacote ausente, o treino para. "
+                    "pip install liger-kernel",
+    "flash-attn": "Opcional: sem ele, flash_attention_2: true usa SDPA no Full FT (com full_com_sdpa: true) "
+                  "e atenção eager no LoRA (SDPA com LoRA em bf16 gera NaN no H100). "
+                  "Para compilar o pacote (~60-90 min): "
+                  'TORCH_CUDA_ARCH_LIST="8.6" MAX_JOBS=1 pip install flash-attn --no-build-isolation',
+    "triton": "Usado pelo liger-kernel; no Linux vem com o torch.",
 }
 
 #: extra -> pacotes usados por ele sem declaração direta no pyproject
 PACOTES_IMPLICITOS = {
     "bert": ["torch", "transformers"],
     "vllm": ["torch"],
+    "treino": ["torch"],
+}
+
+#: extra -> pacotes opcionais que melhoram o extra; a falta gera aviso, nunca erro
+PACOTES_RECOMENDADOS = {
+    "treino": ["liger-kernel", "flash-attn", "triton"],
 }
 
 #: pacotes cujo import é lento ou pesado: testados com tempo limite maior
-IMPORTS_PESADOS = {"torch", "transformers", "vllm", "bert_score", "sentence_transformers"}
+IMPORTS_PESADOS = {"torch", "transformers", "vllm", "bert_score", "sentence_transformers",
+                   "trl", "peft", "datasets", "accelerate", "bitsandbytes", "liger_kernel", "flash_attn"}
 
 #: tempo limite (s) do teste de import de cada pacote
 TIMEOUT_IMPORT = 60
@@ -81,6 +110,12 @@ VARIAVEIS = [
         ("HF_HOME", "cache de modelos do HuggingFace", True),
         ("HF_TOKEN", "modelos restritos do HuggingFace", False),
         ("BERTSCORE_DEVICE", "auto | cuda | cpu (padrão: auto)", False),
+    ]),
+    ("Treinamento (lbds-treinar, lbds-predizer)", [
+        ("CUDA_VISIBLE_DEVICES", "GPUs usadas (padrão: todas as visíveis)", False),
+        ("TREINAR_LOG_LEVEL", "nível de log do treino (DEBUG, INFO, WARNING, ERROR)", False),
+        ("TIKTOKEN_CACHE_DIR", "cache offline do tiktoken (contagem de tokens nos relatórios)", True),
+        ("HF_HUB_ENABLE_HF_TRANSFER", "downloads do HuggingFace com hf_transfer", False),
     ]),
     ("lb-ds", [
         ("LBDS_ENV_FILE", "arquivo .env explícito", False),

@@ -11,6 +11,7 @@ Uso:
     lbds-extrair --config config_batch.yaml --view
     python -m lbds extrair config_batch.yaml
     lbds-extrair --init novo_config.yaml        # cria um YAML de exemplo
+    lbds-extrair --revisar ./saida              # resume as saídas .parquet de uma pasta
 
 Se o arquivo YAML não existir, o programa pergunta se deseja criá-lo
 com um exemplo comentado e explicativo.
@@ -2493,6 +2494,7 @@ Exemplos:
   %(prog)s --config config_batch.yaml       # Idem
   %(prog)s config_batch.yaml --view         # Visualiza resultados já processados
   %(prog)s --init novo.yaml                 # Cria YAML de exemplo comentado
+  %(prog)s --revisar ./saida                # Resume as saídas .parquet (RESUMO_EXTRACOES.md)
 
 Entrada: arquivo .parquet ou pasta com .txt
 Saída: arquivo .parquet ou pasta com .txt/.json
@@ -2520,6 +2522,20 @@ Retomada: itens já processados com sucesso são ignorados automaticamente.
         action="store_true",
         help="Visualiza os resultados já processados na saída e sai",
     )
+    parser.add_argument(
+        "--revisar",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="CAMINHO",
+        help="Resume as saídas .parquet de uma pasta ou arquivo (padrão: ./saida ou ./saidas), "
+             "grava RESUMO_EXTRACOES.md e sai; não usa YAML",
+    )
+    parser.add_argument(
+        "--detalhes",
+        action="store_true",
+        help="Com --revisar: detalha os tipos de erro de todos os protocolos com falhas",
+    )
 
     adicionar_args_comuns(parser)
     args = parser.parse_args(argv)
@@ -2527,6 +2543,10 @@ Retomada: itens já processados com sucesso são ignorados automaticamente.
     if args.init:
         nome = os.path.basename(args.init)
         sys.exit(escrever_template(args.init, _YAML_EXEMPLO.replace("{nome_arquivo}", nome)))
+
+    if args.revisar is not None:
+        from lbds.extracao.revisar_saidas import revisar
+        sys.exit(revisar(args.revisar or args.config_posicional, detalhes=args.detalhes))
 
     config_path = resolver_config(parser, args, destino="config")
     if not config_path:
