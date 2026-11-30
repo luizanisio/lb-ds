@@ -3,7 +3,7 @@
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/). Para reproduzir
 resultados publicados, fixe a versão exata (`lb-ds==X.Y.Z`).
 
-## [0.2.0] — a publicar
+## [0.2.0] — 2026-11-30
 
 ### Adicionado
 - **Treinamento de LLMs** (`lbds.treinamento`), incorporado do projeto
