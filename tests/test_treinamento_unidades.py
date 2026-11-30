@@ -179,12 +179,35 @@ def test_tracker_retomada_e_conclusao(tmp_path):
 
 
 def test_tracker_retomada_apos_falha(tmp_path):
+    """Fluxo do trainer: etapa 0 concluída, etapa 1 iniciada e falha (ou falha de novo)."""
     tr = CurriculumTracker(str(tmp_path))
     tr.finalizar_etapa(0, "a", **_OFFSETS)
+    tr.iniciar_etapa(1, SimpleNamespace(alias="b", tipo="lora"))
     tr.marcar_falha(1, "b", "OOM")
+    assert tr.obter_estado_retomada(3) == (1, _ACUMULADOS)
+    tr.iniciar_etapa(1, SimpleNamespace(alias="b", tipo="lora"))   # segunda tentativa
+    tr.marcar_falha(1, "b", "OOM de novo")
+    assert tr.obter_estado_retomada(3) == (1, _ACUMULADOS)
+
+
+def test_tracker_retomada_apos_queda_no_meio_da_etapa(tmp_path):
+    """Processo encerrado durante a etapa 1 (estado fica 'running', sem marcar_falha)."""
+    tr = CurriculumTracker(str(tmp_path))
+    tr.finalizar_etapa(0, "a", **_OFFSETS)
+    tr.iniciar_etapa(1, SimpleNamespace(alias="b", tipo="lora"))
+    assert tr.obter_estado_retomada(3) == (1, _ACUMULADOS)
+
+
+def test_tracker_offsets_de_estado_antigo(tmp_path):
+    """Estado sem offsets (treinos antigos): o fallback usa o último etapa_fim do jsonl."""
+    tr = CurriculumTracker(str(tmp_path))
+    tr.finalizar_etapa(0, "a", **_OFFSETS)
+    tr.salvar_estado(current_step=1, status=CurriculumTracker.STATUS_FAILED, alias="b", erro="OOM")
+    assert tr.obter_estado_retomada(3) == (1, _ACUMULADOS)
+    # registros ainda mais antigos, só com global_step: recupera apenas os steps
+    Path(tr.metrics_file).write_text(json.dumps({"event": "etapa_fim", "alias": "a", "global_step": 7}) + "\n")
     etapa_retomada, acum = tr.obter_estado_retomada(3)
-    # failed: retoma a mesma etapa; o offset de steps vem do curriculum_metrics.jsonl
-    assert etapa_retomada == 1 and acum["step_offset_global"] == 10
+    assert etapa_retomada == 1 and acum["step_offset_global"] == 7 and acum["epoch_offset_global"] == 0.0
 
 
 # ---------------------------------------------------------------------------

@@ -126,7 +126,18 @@ class CurriculumTracker:
         self.state_file = os.path.join(output_dir, "curriculum_state.json")
         self.metrics_file = os.path.join(output_dir, "curriculum_metrics.jsonl")
     
+    #: Offsets acumulados das etapas concluídas (gravados por finalizar_etapa). Todo
+    #: salvamento de estado de uma etapa os repassa, senão a retomada recomeça a
+    #: contagem de épocas, instâncias e tokens do zero.
+    CHAVES_OFFSETS = ("step_offset_acumulado", "epoch_offset_acumulado",
+                      "instancias_acumuladas", "tokens_acumulados")
+
     # --- Estado ---
+
+    def _offsets_atuais(self) -> Dict[str, Any]:
+        """Offsets acumulados presentes no estado salvo (vazio se ainda não há etapa concluída)."""
+        estado = self.carregar_estado()
+        return {k: estado[k] for k in self.CHAVES_OFFSETS if k in estado}
     
     def carregar_estado(self) -> Dict[str, Any]:
         """Carrega estado do pipeline ou retorna estado inicial."""
@@ -171,7 +182,8 @@ class CurriculumTracker:
             current_step=step_index,
             status=self.STATUS_RUNNING,
             alias=etapa.alias,
-            tipo=etapa.tipo
+            tipo=etapa.tipo,
+            **self._offsets_atuais(),
         )
         self.registrar_metrica(
             alias=etapa.alias,
@@ -204,12 +216,13 @@ class CurriculumTracker:
         logger.info(f"<verde>✅ Etapa {step_index} finalizada: alias='{alias}'</verde>")
     
     def marcar_falha(self, step_index: int, alias: str, erro: str) -> None:
-        """Registra falha em uma etapa."""
+        """Registra falha em uma etapa, preservando os offsets das etapas já concluídas."""
         self.salvar_estado(
             current_step=step_index,
             status=self.STATUS_FAILED,
             alias=alias,
-            erro=erro
+            erro=erro,
+            **self._offsets_atuais(),
         )
         self.registrar_metrica(alias=alias, event="etapa_falha", erro=erro)
         logger.error(f"<vermelho>❌ Etapa {step_index} falhou: alias='{alias}' - {erro}</vermelho>")
@@ -327,26 +340,39 @@ class CurriculumTracker:
     def _recalcular_offsets_de_metricas(self, etapa_retomada: int) -> Optional[Dict[str, Any]]:
         """Fallback: recalcula offsets a partir de curriculum_metrics.jsonl.
         
-        Usado quando curriculum_state.json não tem os offsets (compatibilidade
-        com treinamentos iniciados antes desta funcionalidade).
+        Usado quando curriculum_state.json não tem os offsets (treinamentos iniciados
+        antes de o estado carregá-los). Usa o último evento ``etapa_fim`` que traz os
+        acumulados; em registros ainda mais antigos, só com ``global_step``, soma os
+        steps das etapas concluídas (épocas, instâncias e tokens ficam em 0).
         """
         if not os.path.isfile(self.metrics_file):
             return None
         
+        ultimo_acumulado = None
         step_total = 0
         try:
             with open(self.metrics_file, "r", encoding="utf-8") as f:
                 for line in f:
                     try:
                         reg = json.loads(line)
-                        if reg.get("event") == "etapa_fim":
-                            gs = reg.get("global_step", 0)
-                            step_total += gs
-                    except (json.JSONDecodeError, KeyError):
+                    except json.JSONDecodeError:
                         continue
+                    if reg.get("event") != "etapa_fim":
+                        continue
+                    step_total += reg.get("global_step", 0) or 0
+                    if "step_offset_acumulado" in reg:
+                        ultimo_acumulado = reg
         except Exception:
             return None
         
+        if ultimo_acumulado is not None:
+            logger.info("<cinza>   ↳ Offsets recuperados do último etapa_fim de curriculum_metrics.jsonl</cinza>")
+            return {
+                "step_offset_global": ultimo_acumulado.get("step_offset_acumulado", 0),
+                "epoch_offset_global": ultimo_acumulado.get("epoch_offset_acumulado", 0.0),
+                "instancias_acumuladas": ultimo_acumulado.get("instancias_acumuladas", 0),
+                "tokens_acumulados": ultimo_acumulado.get("tokens_acumulados", 0),
+            }
         if step_total > 0:
             logger.info(f"<cinza>   ↳ Offsets recalculados via curriculum_metrics.jsonl (step_total={step_total})</cinza>")
             return {"step_offset_global": step_total, "epoch_offset_global": 0.0,
