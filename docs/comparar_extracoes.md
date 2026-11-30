@@ -265,7 +265,7 @@ Ao finalizar a extração, o sistema gera um arquivo `extracao_finalizada.md` na
 ## 🔄 Replicando Experimentos e Usando em Treino
 - Os **Relatórios Analíticos**, CSVs globais e Gráficos residirão perenemente na infraestrutura em `<saida.pasta>/`.
 - **Insumo para Treino**: A pasta `<saida.pasta>/divisoes` traz um `divisao_<base>_<modelo>.csv` (e `.xlsx`) por modelo, com o `id` de cada documento, as métricas por campo, a contagem de chaves e de tokens, a `dificuldade` (`facil`, `medio`, `dificil`), uma nota de dificuldade de 1 a 10 (`dificuldade_int`) e a fração sorteada em `alvo` (`treino`, `teste` ou `validacao`).
-- No projeto [`llms`](https://github.com/luizanisio/llms), esse CSV é indicado em `curriculum.divisao[x].arquivo` do YAML de treinamento (`treinar_unsloth.py`) para o fine-tuning com curriculum learning.
+- No projeto [`llms`](https://github.com/luizanisio/llms), esse CSV é indicado em `curriculum.divisao[x].arquivo` do YAML de treinamento (`treinar.py`) para o fine-tuning com curriculum learning.
 
 ## 📊 Exemplo de saída (Summa)
 

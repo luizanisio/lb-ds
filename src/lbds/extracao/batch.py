@@ -2336,7 +2336,7 @@ def _criar_yaml_exemplo(caminho: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _gerar_resumo_e_graficos(config: Dict[str, Any], stats: Dict[str, Any]) -> None:
-    """Gera resumo final e gráficos das predições (semelhante ao treinar_unsloth.py)."""
+    """Gera resumo final e gráficos das predições (semelhante ao treinar.py do projeto llms)."""
     arquivo_saida = config["saida"]["arquivo"]
     eh_parquet = _saida_eh_parquet(config)
     
