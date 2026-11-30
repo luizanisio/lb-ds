@@ -188,7 +188,8 @@ usado, e a mensagem de erro indica o extra que falta instalar.
 ## 🔁 Reprodutibilidade
 
 - Cada execução registra a versão do lb-ds (e o commit, quando instalado de um clone).
-- Para reproduzir resultados publicados, fixe a versão exata: `lb-ds==X.Y.Z`.
+- Para reproduzir resultados publicados, fixe a versão exata: `lb-ds==X.Y.Z`. As mudanças de cada
+  versão estão no [`CHANGELOG.md`](https://github.com/luizanisio/lb-ds/blob/main/CHANGELOG.md).
 - Testes: `pip install -e ".[dev]" && pytest` (os testes marcados `bert` exigem o extra
   `[bert]` e são pulados sem ele).
 

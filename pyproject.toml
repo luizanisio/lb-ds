@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lb-ds"
 dynamic = ["version"]
-description = "Extração estruturada em lote com LLMs, comparação multi-métrica de JSONs (frequentista e bayesiana) e validação de juízes LLM contra avaliadores humanos."
+description = "Treinamento de LLMs (LoRA/QLoRA, Full FT, curriculum), extração estruturada em lote, comparação multi-métrica de JSONs (frequentista e bayesiana) e validação de juízes LLM contra avaliadores humanos."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Luiz Anísio Vieira Batitucci" }]
 keywords = [
-    "llm", "llm-as-a-judge", "information-extraction", "json", "evaluation",
+    "llm", "fine-tuning", "lora", "curriculum-learning", "llm-as-a-judge", "information-extraction", "json", "evaluation",
     "bertscore", "rouge", "bayesian", "rope", "likert", "inter-rater-agreement",
 ]
 classifiers = [

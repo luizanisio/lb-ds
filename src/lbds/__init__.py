@@ -16,7 +16,7 @@ Também disponíveis como ``python -m lbds <extrair|comparar|treinar|predizer|av
 Extraído do projeto https://github.com/luizanisio/llms (ver README).
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 __all__ = ["__version__", "versao_completa"]
 

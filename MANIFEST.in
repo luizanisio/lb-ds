@@ -1,7 +1,7 @@
-include LICENSE README.md CITATION.cff .env.example
+include LICENSE README.md CHANGELOG.md CITATION.cff .env.example
 recursive-include docs *.md *.png
 recursive-include exemplos *
-recursive-include tests *.py *.csv *.json *.parquet
+recursive-include tests *.py *.csv *.json *.jsonl *.parquet
 prune exemplos/*/compara
 prune exemplos/*/analise_*
 prune exemplos/puil/03_juiz/juiz_*
