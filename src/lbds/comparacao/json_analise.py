@@ -107,6 +107,34 @@ def bscore(*args, **kwargs):
 MAX_STRING_MD = 5000 # tamanho máximo da string nos exemplos de markdown
 CHUNK_SIZE = 100 # tamanho do chunk para processamento em lote (otimização de memória)
 
+#: técnica no nome da coluna → rótulo legível. Nomeia as abas ``Resultados_<rótulo>`` do Excel
+#: (que json_graficos lê de volta) e a coluna ``tecnica`` do ``*.estatisticas.csv``.
+#: ``sbert`` usa o modelo pequeno, por isso tem o mesmo rótulo de ``sbert_pequeno``.
+NOMES_TECNICAS = {
+    'bertscore': 'BERTScore',
+    'rouge2': 'ROUGE-2',
+    'rouge1': 'ROUGE-1',
+    'rouge': 'ROUGE-L',
+    'levenshtein': 'Levenshtein',
+    'sbert': 'SBERT-Pequeno',
+    'sbert_pequeno': 'SBERT-Pequeno',
+    'sbert_medio': 'SBERT-Medio',
+    'sbert_grande': 'SBERT-Grande',
+}
+
+
+def tecnica_da_metrica(metrica: str) -> str:
+    """Rótulo da técnica de uma métrica ``{campo}_{tecnica}_{P|R|F1|SIM}`` ou '' se não houver.
+
+    Compara pelo fim do nome, antes do sufixo: assim ``sbert`` não captura ``sbert_medio``
+    e um campo cujo nome contenha o de uma técnica não confunde a identificação.
+    """
+    base = metrica.rsplit('_', 1)[0]
+    for tecnica, rotulo in NOMES_TECNICAS.items():
+        if base.endswith(f'_{tecnica}'):
+            return rotulo
+    return ''
+
 # ═════════════════════════════════════════════════════════════════════════
 # SISTEMA DE CACHE PARA OTIMIZAÇÃO DE ALINHAMENTO DE LISTAS
 # ═════════════════════════════════════════════════════════════════════════
@@ -2791,26 +2819,7 @@ class JsonAnaliseDataFrame():
             self.to_df()
         
         modelos = [r for r in self.rotulos[2:]]
-        
-        # Mapeia técnicas dos nomes das métricas
-        def extrair_tecnica(nome_metrica):
-            """Extrai nome da técnica do formato campo_tecnica_sufixo"""
-            if '_bertscore_' in nome_metrica:
-                return 'BERTScore'
-            elif '_rouge2_' in nome_metrica or 'rouge2' in nome_metrica:
-                return 'ROUGE-2'
-            elif '_rouge1_' in nome_metrica or 'rouge1' in nome_metrica:
-                return 'ROUGE-1'
-            elif '_rouge_' in nome_metrica or 'rouge_' in nome_metrica:
-                return 'ROUGE-L'
-            elif '_levenshtein_' in nome_metrica:
-                return 'Levenshtein'
-            elif '(estrutura)_' in nome_metrica:
-                return 'Estrutural'
-            else:
-                config = JsonAnalise._ajustar_config(self.config)
-                return config.get('metrica_global', 'rouge2').upper()
-        
+
         stats = []
         
         rotulos_conhecidos = self.rotulos[1:] if len(self.rotulos) > 1 else []
@@ -2826,7 +2835,7 @@ class JsonAnaliseDataFrame():
                 if len(valores) == 0:
                     continue
                 
-                tecnica = extrair_tecnica(metrica)
+                tecnica = tecnica_da_metrica(metrica)
                 
                 stats.append({
                     'modelo': modelo,
@@ -3104,23 +3113,10 @@ class JsonAnaliseDataFrame():
             match = re.search(r'_(bertscore|rouge2|rouge1|rouge|levenshtein|sbert_grande|sbert_medio|sbert_pequeno|sbert)_', col)
             if match:
                 tecnicas_encontradas.add(match.group(1))
-        
-        # Mapeamento de técnicas para nomes legíveis
-        nomes_tecnicas = {
-            'bertscore': 'BERTScore',
-            'rouge2': 'ROUGE-2',
-            'rouge1': 'ROUGE-1',
-            'rouge': 'ROUGE-L',
-            'levenshtein': 'Levenshtein',
-            'sbert': 'SBERT-Pequeno',
-            'sbert_pequeno': 'SBERT-Pequeno',
-            'sbert_medio': 'SBERT-Medio',
-            'sbert_grande': 'SBERT-Grande'
-        }
-        
+
         # Para cada técnica, cria uma aba separada
         for tecnica in sorted(tecnicas_encontradas):
-            nome_aba = f'Resultados_{nomes_tecnicas.get(tecnica, tecnica)}'
+            nome_aba = f'Resultados_{NOMES_TECNICAS.get(tecnica, tecnica)}'
             
             # Filtra colunas dessa técnica (usa regex delimitada para evitar
             # que 'sbert' case com 'sbert_pequeno', 'sbert_medio' etc.)

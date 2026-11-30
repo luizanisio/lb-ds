@@ -5,7 +5,7 @@ type: software
 authors:
   - given-names: "Luiz Anísio Vieira"
     family-names: "Batitucci"
-version: "0.1.0"
+version: "0.1.1"
 license: MIT
 repository-code: "https://github.com/luizanisio/lb-ds"
 keywords:

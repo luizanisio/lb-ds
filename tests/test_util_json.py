@@ -483,6 +483,10 @@ class TestJsonAnaliseDataFrame(unittest.TestCase):
         metricas_m1 = stats[stats['modelo'] == 'M1']['metrica'].tolist()
         # Deve ter métricas com formato (global)_<tecnica>_F1
         self.assertTrue(any('(global)' in m and 'F1' in m for m in metricas_m1))
+        # Toda métrica gerada tem técnica identificada
+        self.assertTrue((stats['tecnica'] != '').all(), stats[['metrica', 'tecnica']])
+        tecnica_global = stats.loc[stats['metrica'] == '(global)_rouge2_F1', 'tecnica']
+        self.assertEqual(tecnica_global.unique().tolist(), ['ROUGE-2'])
     
     def test_comparar_modelos(self):
         """Testa comparação entre modelos"""
