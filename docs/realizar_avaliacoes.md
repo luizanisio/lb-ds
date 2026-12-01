@@ -131,14 +131,14 @@ da equivalência. O limiar de 0,95 é único em todo o trabalho.
 
 ### Calibração da ROPE (Fronteira de Equivalência)
 
-A margem ("ROPE") não é arbitrada. Ela é **calibrada dinamicamente** pela
-divergência entre os próprios especialistas humanos de referência.
+A margem ("ROPE") não é arbitrada. Ela é **calibrada** pela divergência entre
+os próprios especialistas humanos de referência.
 
 O algoritmo busca numericamente (Brent) a menor margem sob a qual **todos os
 pares de especialistas (o controle negativo)** alcançam o limiar de 0,95 de
-probabilidade de equivalência. É a fronteira matemática exata do ruído humano;
-se o juiz LLM divergir da referência por menos do que isso, ele é indistinguível
-do ruído inerente aos especialistas. A taxa de adequação (`nota ≥ piso`) é calibrada
+probabilidade de equivalência. Se o juiz LLM divergir da referência por menos do
+que essa margem, a divergência não se distingue da que existe entre os próprios
+especialistas. A taxa de adequação (`nota ≥ piso`) é calibrada
 da mesma forma, sobre as notas binarizadas.
 
 É o mesmo critério da calibração das métricas automáticas, **sem piso e sem valor

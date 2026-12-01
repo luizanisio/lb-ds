@@ -1,13 +1,32 @@
-# Processamento Completo de LLMs (Treinamento, Predição e Avaliação)
+# Treinamento e predição (`lbds-treinar` e `lbds-predizer`)
 
-## 🎯 Objetivo do Módulo (Visão Geral)
-O subpacote `lbds.treinamento` (CLIs `lbds-treinar` e `lbds-predizer`) forma o núcleo de um ecossistema completo para fine-tuning, inferência e avaliação estatística de Modelos LLM (como Gemma-3, Qwen, Deepseek e Llama). O foco central é permitir a orquestração desde o Treinamento SFT unificado (HuggingFace Transformers + PEFT + TRL, com QLoRA para GPUs com menos memória) até um Pipeline de Predição local e remota (vLLM, Ollama), tudo sem a necessidade de codificação manual — orquestrado unicamente por perfis YAML de alto nível.
+O subpacote `lbds.treinamento` faz o ajuste fino supervisionado (SFT) de LLMs com HuggingFace
+Transformers, PEFT e TRL e gera as predições do modelo treinado. Cada treino é descrito por um
+YAML, lido pelas duas CLIs:
 
-## 🚀 Funcionalidades Principais
-- **Treinamento Multiestágios (Curriculum Learning)**: Defina arquivos diferentes para estágios subsequentes do seu aprendizado limitando o loss ou épocas de avanço automático para refino iterativo sem interrupção.
-- **Inferência Multimotores OOP**: Motor plug-n-play para avaliação: usa nativamente o pipeline HuggingFace, aloca de forma extremamente rápida infraestruturas locais com motor compatível vLLM ou se integra para despachar a API Local do Ollama.
-- **Ecossistema Resiliente a Checkpoints**: Gestão autônoma de checkpoints LoRA e travas de conclusão de Curriculum, impedindo que reexecuções apaguem acidentalmente treinamentos ou subescrevam frentes já avaliadas com sucesso.
-- **Dados Sensíveis e Proteção**: Suporte granular para ingestão e decodificação na hora de Parquets Criptografados (Fernet). Fail-fast garantido para evitar treinamentos inteiros usando base mal formatada e protegida.
+- `lbds-treinar`: treino e retomada, validação do YAML, relatório dos datasets (dry-run) e
+  gráficos do treino;
+- `lbds-predizer`: informações e estatísticas do treino, predições com Transformers, vLLM ou
+  Ollama e merge do LoRA com o modelo base.
+
+## 🎯 O que o treinamento cobre
+- **Curriculum em etapas**: `curriculum.divisao` é uma lista de etapas, cada uma com o seu
+  arquivo de divisão, o tipo de ajuste e o critério de avanço (número de épocas e, opcionalmente,
+  um `eval_loss` alvo).
+- **LoRA/QLoRA e Full FT**, que podem se alternar entre etapas (seção *Transições Curriculum*,
+  abaixo), e descongelamento progressivo de camadas em etapas `full` (seção *Descongelamento
+  Progressivo* e [`treinamento_unfreeze_fusao.md`](treinamento_unfreeze_fusao.md)).
+- **Retomada**: o estado do curriculum (`curriculum_state.json`) e os checkpoints do HF Trainer
+  (`chkpt/`) permitem continuar um treino interrompido na etapa em que parou. Um treino já
+  concluído não é estendido, a menos que o YAML ganhe uma etapa ou mais épocas (ou que se use
+  `--reset`).
+- **Dados criptografados**: textos de entrada, template de prompt e respostas esperadas podem
+  estar criptografados com Fernet e são descriptografados na carga, com a chave lida da variável
+  de ambiente indicada em `misc.env_chave_criptografia`. Se a variável não existir ou estiver
+  vazia, a carga do YAML falha antes de o treino começar.
+- **Predição** com três motores (`--engine hf|vllm|ollama`): Transformers, vLLM (em lote) ou a
+  API local do Ollama. Itens já exportados são pulados, o que permite completar uma exportação
+  interrompida.
 
 ## 📦 Instalação
 O treino exige GPU NVIDIA e o stack do extra `[treino]`. Instale **antes** o PyTorch com CUDA, para o pip não trocá-lo por uma build CPU:
@@ -19,74 +38,83 @@ lbds-ambiente --extras treino     # confere pacotes, GPU, SDPA e variáveis
 ```
 Sem o stack de treino, `lbds-treinar --treinar` e `lbds-predizer` param com uma mensagem que indica o que instalar. As ações leves (`--help`, `--datasets`, `--dicas`, `--graficos`, `--validar`, `--criar-exemplo` e `--consolidar-graficos`) não importam o PyTorch.
 
-## 🛠️ Como Executar (Início Rápido)
-A interface é unificada por uma TUI rica rodando com Menu Interativo caso você não informe os parâmetros.
+## 🛠️ Como executar
+Sem argumentos, as duas CLIs abrem um menu para escolher o YAML e a ação. Com o YAML e uma ação, rodam direto:
 ```bash
-# === MODO MENU INTERATIVO (Recomendado) ===
+# Menu interativo
 lbds-treinar
 lbds-predizer
 
-# === TREINAMENTO ===
+# YAML de exemplo comentado (curriculum), para começar um experimento
+lbds-treinar --criar-exemplo meu_config.yaml
+
+# Conferência antes de treinar, sem carregar o modelo
+lbds-treinar meu_config.yaml --validar     # valida o YAML e mostra o resumo da configuração
+lbds-treinar meu_config.yaml --datasets    # instâncias e filtros de cada etapa (dry-run)
+
+# Treinamento (retoma do último checkpoint, se houver)
 lbds-treinar meu_config.yaml --treinar
 
-# === AVALIAÇÃO e ESTATÍSTICA ===
-# Gera insights visuais profundos sobre o Dataset, Context Length ideal, uso de tokens.
+# Relatório estatístico: tamanho das entradas e saídas por subset e gráficos do treino
 lbds-predizer meu_config.yaml --stats
 
-# === PREDIÇÃO EM LOTE ===
-# Faz o modelo prever respostas para todos os datasets de teste com o motor vLLM
+# Predições do subset de teste com o vLLM
 lbds-predizer meu_config.yaml --predict --engine vllm
 
-# === GRÁFICOS DE UM EXPERIMENTO ===
-# Copia os PNGs de cada NomeModelo(<protocolo>)/treinamento/ para graficos/(<protocolo>)<arquivo>.png
+# Gráficos de vários treinos de um experimento:
+# copia os PNGs de cada NomeModelo(<protocolo>)/treinamento/ para graficos/(<protocolo>)<arquivo>.png
 lbds-treinar --consolidar-graficos ./treinos
 ```
 O YAML pode ser passado como argumento posicional ou com `--config`, e o `.env` é procurado a partir da pasta do YAML e do diretório atual (ou informado com `--env`), como nas demais CLIs do lb-ds.
 
-## ⚙️ Configuração (O Arquivo YAML)
-O comportamento de todos os scripts transita em volta do seu YAML. Os principais pontos que os pesquisadores devem observar e configurar para um novo experimento são:
+## ⚙️ Configuração (o arquivo YAML)
+As chaves principais estão abaixo. `lbds-treinar --criar-exemplo` gera um YAML de exemplo comentado, e `lbds-treinar meu_config.yaml --dicas` acrescenta comentários de ajuda a um YAML existente.
 
-- **`misc`**: Configurações diversas do projeto.
-  - `pasta_base`: (Opcional) Diretório base (absoluto ou relativo ao YAML) que atua como prefixo para que todos os caminhos subsequentes do arquivo de configuração (datasets, modelos, saídas) sejam resolvidos dinamicamente a partir dele. Facilita a portabilidade do projeto entre diferentes máquinas.
+- **`misc`**:
+  - `pastas_base`: (Opcional) lista de pastas base (absolutas ou relativas ao YAML) para os caminhos relativos do arquivo (datasets, modelos, saídas). A primeira que existir é usada, o que permite rodar o mesmo YAML em máquinas diferentes.
+  - `pastas_modelos`: (Opcional) pastas onde procurar o modelo base quando ele é local.
+  - `env_chave_criptografia`: nome da variável de ambiente com a chave Fernet, quando há dados criptografados.
 
 - **`modelo`**:
-  - `base_model_name`: Identificador no Hugging Face (ex: `Qwen/Qwen2.5-1.5B-Instruct`) ou caminho local de um fallback preexistente.
-  - `saida`: Pasta raiz onde **tudo** que seu modelo evolutivo produzir nascerá. Os checkpoints ficarão em `/chkpt`, os gráficos na pasta de treinamento, e as respostas na pasta de sua escolha.
-  - `alias`: (Opcional) Alias descritivo do experimento (ex: `"Grupo01-MINI curriculum"`). Se preenchido, a pasta de relatórios e logs será nomeada `treinamento (<alias>)` em vez de `treinamento`. Isso permite reunir outputs de múltiplos experimentos numa mesma pasta para análise comparativa, pois cada um terá nome diferenciado. Se o alias for adicionado **depois** de um treinamento já iniciado, a pasta `treinamento` existente é **renomeada automaticamente** para `treinamento (<alias>)` na próxima execução.
-  - `ollama`: Se for avaliar um modelo consolidado convertido lá.
+  - `base_model_name`: identificador no Hugging Face (ex: `Qwen/Qwen2.5-1.5B-Instruct`) ou caminho de um modelo local.
+  - `saida`: pasta do modelo treinado. Os checkpoints ficam em `chkpt/`, e os relatórios e gráficos na pasta de treinamento (ver `alias`).
+  - `alias`: (Opcional) Alias descritivo do experimento (ex: `"Grupo01-MINI curriculum"`). Se preenchido, a pasta de relatórios e logs será nomeada `treinamento (<alias>)` em vez de `treinamento`, o que distingue as pastas de experimentos diferentes quando elas são reunidas para comparação. Se o alias for adicionado **depois** de um treinamento já iniciado, a pasta `treinamento` existente é **renomeada** para `treinamento (<alias>)` na próxima execução.
+  - `ollama`, `ollama_base`, `ollama_url`: (Opcional) nomes do modelo treinado e do modelo base no Ollama e URL da API, usados por `lbds-predizer --engine ollama`.
 
-- **`curriculum` (Fluxo de Entrada e Avaliação)**: A subchave principal de arquitetura experimental.
-  - `saida`: Local (pasta/Parquet) de onde o `gold_standard` perfeito (resposta humana alvo) mora na máquina. Obrigatório.
-  - `entrada`: Local das entradas não parseadas do Dataset. Suporta criptografia. Pode pular se o par parquet estiver completo em `saida`.
-    - `dataset_filtro`: (Opcional) Dicionário (em formato JSON inline no YAML) para filtrar os dados de entrada na memória antes do treinamento. Suporta operadores relacionais como prefixo do valor (`!=`, `>`, `>=`, `<`, `<=`, `=`). Ex: `{"fold": "!=12", "dificuldade": "facil", "ano": ">=2020"}`. Quando utilizado, garante a exclusão automática dos registros de saída sem par na entrada filtrada e ignora os IDs sobressalentes no arquivo de divisão sem levantar falsos erros de inconsistência.
-  - **`divisao`**: (Lista). Essencial. Descreve as Etapas. Se você quer treinar um LORA de X epocas, defina:
-    - `arquivo`: CSV exato da gaveta fracionada alvo produzida lá no pacote `comparar_extracoes`
-    - `tipo`: `lora` ou `full`. **Nota sobre Quantização:** O treinamento suporta recarregamento automático da quantização. Se a sua etapa possuir tipo `full`, o modelo será automaticamente recarregado em memória utilizando `16-bits`, ignorando a restrição de quantização global do YAML momentaneamente (uma vez que o ajuste total dos pesos necessita float16/bfloat16). Ao avançar para uma próxima etapa `lora`, ele recarrega o modelo com os pesos treinados obedecendo novamente os bits globais do YAML (ex: 4-bits ou 8-bits).
-    - `pace_epochs`: Mínimo de épocas garantido para a etapa. Se `pace_loss` estiver ativo, o treinamento nunca para antes desse mínimo.
+- **`curriculum`**: dados e etapas do treino.
+  - `saida`: respostas esperadas, usadas como alvo do treino. Obrigatória: `pasta` + `mascara` (um arquivo por id) ou `dataframe` (parquet) + `dataframe_col` + `dataframe_id`; `formato` é `json` ou `texto`.
+  - `entrada`: textos de entrada (`pasta` + `mascara` ou `dataframe` + `dataframe_col` + `dataframe_id`), `prompt_template` e `tag_texto` (marcador do template substituído pelo texto).
+    - `dataset_filtro`: (Opcional) Dicionário (em formato JSON inline no YAML) para filtrar os dados de entrada na memória antes do treinamento. Suporta operadores relacionais como prefixo do valor (`!=`, `>`, `>=`, `<`, `<=`, `=`). Ex: `{"fold": "!=12", "dificuldade": "facil", "ano": ">=2020"}`. Os registros de saída sem par na entrada filtrada são excluídos, e os ids do arquivo de divisão que ficaram fora do filtro são ignorados, sem erro de inconsistência.
+  - **`divisao`**: lista das etapas do curriculum, na ordem de execução. Cada etapa aceita:
+    - `arquivo`: CSV de divisão, com o id de cada documento e a coluna `alvo` (`treino`, `validacao` ou `teste`). É o CSV que o `lbds-comparar` grava em `divisoes/` (ver [`comparar_extracoes.md`](comparar_extracoes.md)).
+    - `alias`: nome da etapa nos logs, relatórios e gráficos.
+    - `dataset_filtro`: (Opcional) filtro aplicado aos dados da etapa (ex: `{"dificuldade": "facil"}`).
+    - `tipo`: `lora` ou `full`. Etapas `full` carregam o modelo em 16 bits, independentemente de `treinamento.nbits`, porque o ajuste de todos os pesos exige float16/bfloat16. Ao passar para uma etapa `lora`, o modelo é recarregado com os pesos treinados e com os bits definidos no YAML (ex: 4 ou 8 bits).
+    - `pace_epochs`: número mínimo de épocas da etapa. Se `pace_loss` estiver ativo, a etapa não termina antes desse mínimo.
     - `pace_epochs_max`: (Opcional) Máximo de épocas para a etapa. Se `pace_loss` não for atingido até essa época, a etapa finaliza. O máximo é inclusivo (ex: `pace_epochs_max: 2` executa 2 épocas completas). Se omitido, o teto é `pace_epochs`.
-    - `pace_loss`: (Opcional) Eval loss alvo (validation loss). Após completar `pace_epochs` mínimo, se o eval_loss cair abaixo desse valor ao final de uma época, a etapa avança automaticamente. Usar eval_loss (e não training loss) é o padrão acadêmico — evita decisões baseadas em overfitting. Requer que `eval_steps` esteja configurado para que avaliações ocorram durante o treinamento. Se `pace_epochs_max` estiver configurado, o treinamento é limitado a esse teto mesmo que o loss nunca atinja o alvo. Se `pace_loss` não for definido (ou 0), a etapa sempre treina exatamente `pace_epochs` épocas.
-    - `max_seq_length`: (Opcional) Define o comprimento máximo de sequência para a etapa. Se omitido (ou 0), e o `max_seq_length` global também for omitido, o valor é **auto-estimado** a partir da coluna `token_total` do CSV de divisão (max + 10% margem, arredondado para múltiplo de 128). Se definido, funciona como **teto** que trunca instâncias maiores. Importante colocar fixo quando a memória GPU é limitada (ex: RTX 3060 12GB).
+    - `pace_loss`: (Opcional) `eval_loss` alvo (perda na validação). Depois de `pace_epochs` épocas, a etapa avança quando o `eval_loss` ao fim de uma época fica abaixo desse valor. O critério usa o `eval_loss`, e não o loss de treino, para que o avanço não dependa de sobreajuste aos dados de treino. Requer que `eval_steps` esteja configurado para que avaliações ocorram durante o treinamento. Se `pace_epochs_max` estiver configurado, o treinamento é limitado a esse teto mesmo que o loss nunca atinja o alvo. Se `pace_loss` não for definido (ou 0), a etapa sempre treina exatamente `pace_epochs` épocas.
+    - `max_seq_length`: (Opcional) Define o comprimento máximo de sequência para a etapa. Se omitido (ou 0), e o `max_seq_length` global também for omitido, o valor é **estimado** a partir da coluna `token_total` do CSV de divisão (máximo + 10% de margem, arredondado para múltiplo de 128). Se definido, funciona como **teto** que trunca instâncias maiores. Convém fixá-lo quando a memória da GPU é limitada (ex: RTX 3060 12GB).
     - `learning_rate`: (Opcional) Sobrepõe o `learning_rate` global apenas nesta etapa.
     - `batch_size`: (Opcional) Sobrepõe o `batch_size` por GPU (`treinamento.batch_size.batch_size`) apenas nesta etapa. Útil quando etapas com `max_seq_length` menor permitem batch maior, ou etapas com sequências longas exigem batch reduzido para evitar OOM.
-    - `warmup_steps`: (Opcional) Sobrepõe o `warmup_steps` global apenas nesta etapa. Cada etapa reconstrói o `SFTTrainer` do zero, o que **zera os momentos do Adam e reinicia o scheduler cosine** — uma rampa de aquecimento por etapa (~50-100 steps, recomendação da literatura de ReLoRA) mitiga o degrau de loss na fronteira. Atenção à sentinela: o valor "não informado" é `-1`, não `0`, porque `warmup_steps: 0` é uma escolha legítima ("sem warmup nesta etapa"). O global é restaurado a cada etapa, então um override não vaza para as seguintes.
+    - `warmup_steps`: (Opcional) Sobrepõe o `warmup_steps` global apenas nesta etapa. Cada etapa reconstrói o `SFTTrainer` do zero, o que **zera os momentos do Adam e reinicia o scheduler cosine** — uma rampa de aquecimento por etapa (~50-100 steps, recomendação da literatura de ReLoRA) atenua o degrau de loss na fronteira. Atenção à sentinela: o valor "não informado" é `-1`, não `0`, porque `warmup_steps: 0` é uma escolha legítima ("sem warmup nesta etapa"). O global é restaurado a cada etapa, então um override não vaza para as seguintes.
     - `unfreeze_layers_from`: (Opcional) **Descongelamento progressivo** — treina apenas os blocos transformer a partir de um corte, congelando os inferiores. Aceita dois formatos: índice absoluto (`21`) ou percentual de blocos **congelados** (`75%`, que congela os primeiros 75% e treina os 25% finais). Válido **apenas** em etapas `tipo: "full"` — em etapas LoRA a capacidade já é controlada pelo rank do adaptador, e a tentativa levanta `ValueError` na carga do YAML. Ver a seção [Descongelamento Progressivo](#-descongelamento-progressivo-progressive-unfreezing) para a política completa.
 
-  > **Proteção contra typos:** as chaves aceitas em cada item de `divisao` são validadas contra uma whitelist (`_CHAVES_ETAPA_VALIDAS` em `pipeline.py`). Qualquer chave desconhecida gera um **warning explícito** no log, listando as válidas. Sem isso, um typo em `unfreeze_layers_from` desativaria o recurso silenciosamente e o experimento rodaria como full tradicional sem ninguém perceber.
+  > **Chaves desconhecidas:** as chaves de cada item de `divisao` são conferidas contra `_CHAVES_ETAPA_VALIDAS` (em `pipeline.py`). Uma chave desconhecida gera um **aviso** no log, com a lista das válidas. Sem esse aviso, um erro de digitação em `unfreeze_layers_from` desativaria o recurso sem nenhum sinal, e a etapa rodaria como full comum.
 
 - **`treinamento`**:
-  - `max_seq_length`: Comprimento máximo de sequência. Se **omitido ou 0**, o sistema auto-estima a partir de `max(token_total)` dos CSVs de divisão + 10% margem, arredondado para múltiplo de 128. Se o CSV não possuir a coluna `token_total`, falha com instrução para definir manualmente. Se **definido > 0**, funciona como teto que trunca instâncias maiores. Quando o global é auto-estimado, cada etapa do curriculum também recebe um valor auto-estimado a partir do seu próprio CSV (otimizando memória por etapa).
-  - `filtrar_max_seq_length`: (true/false) Se definido como true, os exemplos de treinamento e validação que ultrapassam o `max_seq_length` efetivo (da divisão ou global) serão **removidos** do dataset. Diferente do padrão do modelo (que apenas trunca as instâncias excedentes), esta flag garante que o modelo treine apenas com instâncias que cabem perfeitamente na janela de contexto delimitada. (Padrão: false).
-  - `batch_size`: Suporta `efetivo: N` para autoavaliar quantas GPUs o torch tem na ponta e calcular perfeitamente o Gradient Acceleration Substep garantindo reprodutibilidade independentemente da topologia física!
-  - `train_on_responses_only`: (true/false) Se a perda da atenção deve pular o lado Prompter (Usuário). Ótimo para modelos instruct.
+  - `max_seq_length`: Comprimento máximo de sequência. Se **omitido ou 0**, é estimado a partir de `max(token_total)` dos CSVs de divisão + 10% de margem, arredondado para múltiplo de 128. Se o CSV não possuir a coluna `token_total`, a carga falha pedindo que o valor seja definido no YAML. Se **definido > 0**, funciona como teto que trunca instâncias maiores. Quando o global é estimado, cada etapa do curriculum também recebe um valor estimado a partir do seu próprio CSV, o que reduz a memória nas etapas com textos menores.
+  - `filtrar_max_seq_length`: (true/false, padrão false) Se true, os exemplos de treino e validação que ultrapassam o `max_seq_length` efetivo (da etapa ou global) são **removidos** do dataset, em vez de truncados (comportamento padrão). Assim, o treino usa apenas instâncias que cabem inteiras na janela de contexto.
+  - `batch_size`: um inteiro (batch por GPU, com a acumulação de gradiente em `grad_batch_size`) ou `{efetivo: N, batch_size: B}`. Na segunda forma, `grad_batch_size` é calculado como `round(N / (B × nº de GPUs))`, para que o batch efetivo fique próximo de N em máquinas com quantidades diferentes de GPUs; quando a divisão não é exata, o log informa o batch efetivo obtido.
+  - `train_on_responses_only`: (true/false, padrão true) Calcula a perda apenas nos tokens da resposta (papel `assistant`), ignorando os do prompt.
 
-## 🔄 Como Replicar Experimentos e Reutilizar Código
-- **Retomada Autônoma**: Se um experimento for interrompido, baste re-rodar `--treinar`. O script escaneará `/chkpt`, subirá o state de onde parou as loss das métricas, e continuará exatamente na Época ou Pace que foi interrompido.
-- **Versionamento Embutido**: Sem precisar versionar pelo git. A cada iteração ou "Resume" válido da sua frente, dentro da pasta `saida` alçada na pasta de treinamento em `treinamento_config`, viverão `.yaml` prefixados como cópia física perfeita congelada em tempo dos specs do dia (`(v001)`, `(v002)...`).
-- Todo **log** e **visualização** ficará eternizado perfeitamente grafado na pasta de treinamento (`treinamento` ou `treinamento (<alias>)` se `modelo.alias` estiver configurado). Os perfis de RAM consumida, Tokens Processados e curvas de convergência residirão lá.
+## 💾 Retomada e registro dos experimentos
+- **Retomada**: se um treino for interrompido, rode `--treinar` de novo. O treino continua na etapa interrompida, a partir do último checkpoint em `chkpt/` (com `treinamento.resume_from_checkpoint: true`, o padrão), e os contadores acumulados das etapas concluídas (épocas, instâncias e tokens) são restaurados.
+- **Cópias do YAML**: a pasta de treinamento guarda em `treinamento_config/` uma cópia do YAML a cada execução em que ele mudou em relação à última cópia (`nome (v001).yaml`, `nome (v002).yaml`, …). O `--reset` apaga essas cópias.
+- **Logs e gráficos**: a pasta de treinamento (`treinamento` ou `treinamento (<alias>)`, se `modelo.alias` estiver configurado) reúne os logs, as métricas por step (`training_metrics.jsonl`), o uso de memória, os gráficos de loss e tokens e os arquivos `modelo_info.md`, `treinamento_exemplos.md` e `treinamento_eventos.md`.
 
 ---
 
-## � Relatório Estatístico e Gráficos (`--stats`)
+## 📊 Relatório Estatístico e Gráficos (`--stats`)
 
 Ao final do treinamento (ou via `--stats`), o sistema gera automaticamente um relatório completo na pasta de treinamento (ex: `<saida>/treinamento/relatorio_estatistico.md` ou `<saida>/treinamento (Grupo01-curriculum)/relatorio_estatistico.md` se `modelo.alias` estiver configurado) com gráficos e tabelas:
 
@@ -108,7 +136,7 @@ média_tokens = sum(len(input_ids) por instância) / num_instâncias
 tokens_acumulados = instâncias_processadas × média_tokens
 ```
 
-Isso garante que a métrica de custo computacional seja precisa mesmo em datasets com alta variância de comprimento (ex: instâncias de 100 a 900 tokens com `max_seq_length: 1024`). Para épocas completas, o valor é **exato**; para épocas parciais, é uma aproximação muito precisa.
+Assim, a métrica de custo acompanha datasets com alta variância de comprimento (ex: instâncias de 100 a 900 tokens com `max_seq_length: 1024`). Para épocas completas, o valor é **exato**; para épocas parciais, é uma aproximação pela média de tokens por instância.
 
 ### Eficiência de Tokens (tokens/Δloss)
 
@@ -118,7 +146,7 @@ Métrica que quantifica o **custo computacional por unidade de melhoria**:
 tokens_por_delta_loss = tokens_processados / (eval_loss_inicial - eval_loss_final)
 ```
 
-- **Referência:** Usa `eval_loss` (validation loss), não training loss — padrão acadêmico que evita decisões baseadas em overfitting.
+- **Referência:** Usa `eval_loss` (validation loss), não training loss, para que a métrica não reflita sobreajuste aos dados de treino.
 - **Cálculo global:** Usa **eval_loss_global** (avaliação no dataset combinado de todas as etapas). Comparável entre etapas do curriculum porque avalia sempre o mesmo dataset. É o valor apresentado no gráfico e no info text.
 - **Cálculo por etapa:** Usa **eval_loss por etapa** (avaliação no dataset específico daquela etapa). Permite comparar a eficiência de cada etapa isoladamente: etapas mais fáceis tipicamente têm melhor custo-benefício. Apresentado na tabela do relatório.
 - **Gráfico:** O eixo X mostra tokens acumulados (total global desde o início do treinamento). Eixo Y esquerdo mostra **eval_loss global** (azul — onde o modelo está). Eixo Y direito mostra **eficiência marginal suavizada** (vermelho — |Δloss|/Δtokens entre avaliações, suavizado com média móvel janela=3). Marcadores violeta indicam transições de etapa.
@@ -134,7 +162,7 @@ tokens_por_delta_loss = tokens_processados / (eval_loss_inicial - eval_loss_fina
 Todos os gráficos de treinamento se adaptam automaticamente à densidade dos dados:
 
 - **Modo denso (> 150 pontos):** Remove marcadores de ponto individuais das séries, usa linhas mais finas (1.5px) e alpha reduzido, semelhante à visualização do TensorBoard/W&B.
-- **Escala log automática (gráfico de loss):** Quando o range dinâmico do loss é grande (max/min > 5×), ativa escala logarítmica no eixo Y, padrão acadêmico para curvas de loss com decaimento rápido seguido de plateau.
+- **Escala log automática (gráfico de loss):** Quando o range dinâmico do loss é grande (max/min > 5×), ativa escala logarítmica no eixo Y, o que facilita a leitura de curvas com queda rápida seguida de platô.
 - **Raleamento de épocas:** Quando > 10 épocas, exibe labels apenas a cada N-ésima época (~8-10 visíveis), com as demais como linhas sutis sem texto.
 - **Melhor checkpoint global:** Marcado em todos os gráficos como "Melhor global" (laranja), baseado no menor eval_loss_global (ou eval_loss se não houver avaliação global).
 
@@ -359,18 +387,19 @@ treinamento:
   liger_kernel: true         # Fused cross-entropy, RoPE, RMSNorm (~40% menos pico de VRAM)
 ```
 
-Ambas são habilitadas por padrão (`true`) e validadas no carregamento: se ativas no YAML mas o pacote não estiver instalado, o treinamento **falha imediatamente** com instruções de como instalar ou desativar (princípio fail-fast).
+Ambas são `true` por padrão e conferidas no início do treino, antes do carregamento do modelo (ver *Decisão 3: Defaults e Validação*).
 
 ---
 
 ### Flash Attention 2
 
-**O que faz:** Implementação de atenção com complexidade de memória O(n) em vez de O(n²), fundamental para sequências longas (ex: `max_seq_length: 35840`).
+**O que faz:** Implementação de atenção com complexidade de memória O(n) em vez de O(n²), o que pesa em sequências longas (ex: `max_seq_length: 35840`).
 
 **Detecção:** Usa `transformers.utils.is_flash_attn_2_available()` no nível do módulo (`model_loader.py`). A detecção via `import flash_attn` diretamente não é confiável — a função do Transformers verifica a mesma coisa que é checada internamente quando se passa `attn_implementation="flash_attention_2"`.
 
-**Fallback:** Se o modelo não suportar Flash Attention 2 (ex: arquitetura incompatível) ou o pacote não estiver instalado, o fallback padrão é para `attn_implementation="eager"` (atenção padrão do PyTorch). **Nota:** O kernel SDPA fused do PyTorch (fallback anterior) causa overflow e NaN loss no step 0 quando combinado com LoRA em bfloat16 em GPUs Hopper (H100). Por isso o fallback é `"eager"`, que é numericamente estável em todos os cenários. 
-Se você estiver rodando **Full FT** e precisar contornar a limitação de VRAM sem poder instalar o `flash-attn`, você pode adicionar `full_com_sdpa: true` na chave `treinamento` do YAML. Isso forçará o fallback para SDPA, assumindo que para Full FT o SDPA não apresentará os erros de NaN vistos no LoRA. Como camada extra de segurança, mesmo com a flag ativa, o sistema verificará o currículo: se houver **qualquer etapa LoRA**, o SDPA será bloqueado e o `eager` será mantido para evitar falha catastrófica.
+**Fallback:** Se o modelo não suportar Flash Attention 2 (ex: arquitetura incompatível) ou o pacote não estiver instalado, o fallback padrão é para `attn_implementation="eager"` (atenção padrão do PyTorch). **Nota:** O kernel SDPA do PyTorch causa overflow e NaN loss no step 0 quando combinado com LoRA em bfloat16 em GPUs Hopper (H100). Por isso o fallback é `"eager"`.
+
+Em **Full FT** sem o pacote `flash-attn`, `full_com_sdpa: true` na chave `treinamento` do YAML troca o fallback por SDPA, que usa menos VRAM que o `eager`, partindo da premissa de que o NaN observado com LoRA não ocorre em Full FT. A escolha é feita por etapa: etapas `full` usam SDPA, etapas `lora` continuam com `eager`, e o modelo é recarregado quando o tipo muda de uma etapa para a seguinte.
 
 **Arquivo:** `model_loader.py` → `ModelLoader.load_base_model()`.
 
@@ -384,21 +413,13 @@ Se você estiver rodando **Full FT** e precisar contornar a limitação de VRAM 
 
 **Arquivo:** `model_loader.py` → `ModelLoader.load_base_model()` (carregamento), `trainer.py` (validação e patches).
 
-#### Decisão 1: Múltiplas GPUs — Fail-fast com RuntimeError
+#### Decisão 1: Múltiplas GPUs — fused cross-entropy desligada
 
 **Problema:** A fused cross-entropy loss do Liger Kernel exige que `hidden_states` e `lm_head.weight` estejam no **mesmo device**. Com `device_map="auto"` e múltiplas GPUs, o Accelerate distribui camadas entre GPUs (model parallelism), causando `RuntimeError: Expected all tensors to be on the same device`.
 
-**Decisão anterior (descartada):** Silenciosamente forçar `device_map="cuda:0"`, desperdiçando GPUs disponíveis sem o usuário saber.
+**Decisão:** com `device_map="auto"` e mais de uma GPU visível, o loader desliga a fused cross-entropy do Liger (`cross_entropy` e `fused_linear_cross_entropy`) e registra um aviso no log. A perda passa a ser calculada pelo Transformers, os demais kernels do Liger (RoPE, RMSNorm) continuam ativos e o treino segue com as camadas distribuídas entre as GPUs (`ModelLoader.load_base_model()`, [model_loader.py](../src/lbds/treinamento/model_loader.py)).
 
-**Decisão atual:** Interromper o treinamento com `RuntimeError` contendo:
-- Explicação do problema (fused loss + device mismatch)
-- Estado atual (quantas GPUs, valor de `CUDA_VISIBLE_DEVICES`)
-- Três soluções concretas:
-  1. `export CUDA_VISIBLE_DEVICES=0` — restringir a uma GPU
-  2. `torchrun --nproc_per_node=N` — usar DDP (cada processo enxerga 1 GPU)
-  3. `liger_kernel: false` no YAML — desativar e permitir model parallelism
-
-**Justificativa:** O usuário deve tomar a decisão conscientemente. Forçar silenciosamente uma GPU pode levar a treinamentos subótimos em infraestrutura multi-GPU sem que o pesquisador perceba.
+**Consequência:** sem a fused CE, os logits são materializados e o pico de VRAM cresce (ver [Custo de VRAM quando a fused CE está desativada](#custo-de-vram-quando-a-fused-cross-entropy-está-desativada)). Para treinar numa única GPU com a fused CE ativa, restrinja as GPUs visíveis: `export CUDA_VISIBLE_DEVICES=0`.
 
 #### Decisão 2: Informar o TRL via `use_liger_kernel` no SFTConfig
 
@@ -470,9 +491,13 @@ O YAML `04_treinar_d_mini_uf.yaml` do pubmed-experimento ([llms](https://github.
 
 #### Decisão 3: Defaults e Validação
 
-**Defaults no YAML:** Ambas as otimizações são `true` por padrão no template YAML gerado automaticamente. A lógica é que se o ambiente suporta, devem estar ativas — a economia de VRAM é significativa sem impacto na qualidade do treinamento.
+**Defaults no YAML:** `flash_attention_2` e `liger_kernel` são `true` por padrão, para que as duas otimizações fiquem ativas sempre que o ambiente as suporte.
 
-**Validação fail-fast:** Se `flash_attention_2: true` no YAML mas o pacote não está instalado, ou `liger_kernel: true` mas `liger-kernel` não está no ambiente, o treinamento **não inicia** e exibe `RuntimeError` com instruções de `pip install` ou como desativar no YAML. Isso evita que o pesquisador descubra o problema após horas de preprocessamento de dados.
+**Validação no início do treino:** antes de carregar o modelo, o treino confere as duas opções e para com `RuntimeError`, com as instruções de instalação ou de como desativar a opção no YAML, quando:
+- `liger_kernel: true` e o pacote `liger-kernel` não está instalado;
+- `flash_attention_2: true` e não há nem o pacote `flash-attn` nem o backend flash do SDPA no PyTorch.
+
+Com `flash_attention_2: true`, sem o pacote `flash-attn` mas com o SDPA do PyTorch disponível, o treino segue com o fallback descrito em *Flash Attention 2* (`eager`, ou `sdpa` nas etapas `full` com `full_com_sdpa: true`).
 
 ---
 
@@ -485,30 +510,31 @@ O YAML `04_treinar_d_mini_uf.yaml` do pubmed-experimento ([llms](https://github.
 
 ---
 
-## 🏗️ Visão da Arquitetura Interna Padrão
+## 🏗️ Organização do código
 
-O backend é estritamente Orientado a Objetos mesclando uma série de Helpers e Composers baseados em CLI para garantir modularização limpa das responsabilidades:
+| Módulo | Papel |
+|---|---|
+| `cli.py`, `actions.py` | CLI `lbds-treinar` e as ações que ela executa (treinar, reset, dicas) |
+| `avaliar.py`, `export.py` | CLI `lbds-predizer`: `--info`, `--stats`, predições e merge. Roda em processo separado do treino, de modo que predições e estatísticas não disputam VRAM com o grafo de autograd e os estados do otimizador |
+| `config.py` | `YamlTreinamento`: carga e validação do YAML |
+| `pipeline.py` | `EtapaCurriculum`, `construir_etapas()` e `CurriculumTracker` (`curriculum_state.json` e `curriculum_metrics.jsonl`) |
+| `dataset.py` | carga das entradas e saídas, divisão treino/validação/teste e descriptografia |
+| `trainer.py` | `LLMsTrainer`: carga do modelo, etapas do curriculum, descongelamento e salvamento |
+| `fusao.py` | modo fusão (ver [`treinamento_unfreeze_fusao.md`](treinamento_unfreeze_fusao.md)) |
+| `model_loader.py` | `ModelLoader`: modelo base, quantização, LoRA, Liger Kernel e implementação de atenção |
+| `predicoes.py` | `UtilPredicao` (classe base abstrata) e os motores `UtilPredicaoHF`, `UtilPredicaoVLLM` e `UtilPredicaoOllama` |
+| `to_ollama.py` | `Modelfile` gerado no merge (ver [`treinamento_ollama.md`](treinamento_ollama.md)) |
+| `graficos.py`, `report.py`, `historico.py` | gráficos, relatório estatístico e arquivos de histórico da pasta de treinamento |
 
-1. **Ações Independentes (`actions.py`)**: Desacopla a camada CLI crua dos motores reais de fine-tuning para focar *apenas Treinar*.
-2. **Avaliação Fina e Estatísticas (`avaliar.py`)**: Roda em processo separado do treino, de modo que predições e estatísticas não disputam VRAM com o grafo de autograd e os estados do otimizador do treinamento.
-3. **Motores de Predição Abstratos (`predicoes.py`)**: Hierarquia `UtilPredicao` (Base ABC) com implementações concretas: `UtilPredicaoHF`, `UtilPredicaoVLLM` (em massa) e `UtilPredicaoOllama` (API local).
-4. **Gerenciadores Automáticos (`dataset.py`, `pipeline.py`)**: Roteadores e carregadores da malha de Curriculum. Operam criptos (Fernet), fail-fast checks por YAMLs corrompidos. `CurriculumTracker` rastreia conclusão imutável por sessões.
+## 🚧 Limitações conhecidas
 
-## 🚧 Limitações Técnicas Operacionais Conhecidas
+### 1. Chat template na predição com vLLM
+Modelos *Instruct* (ex: Qwen2.5-7B-Instruct) que recebem o prompt sem o chat template tendem a encerrar a geração de imediato (EOS, `output_tokens=1`). Por isso o motor vLLM do `lbds-predizer` formata as mensagens com `apply_chat_template(..., add_generation_prompt=True)` antes de gerar. Em inferências feitas fora do pacote, aplique o mesmo template.
 
-Ao estender o uso dos pacotes e engines implementados neste escopo, preste atenção aos "Bugs Nativos de Motor" de arquiteturas acopladas de código aberto. Eles foram atenuados e mitigados com hacks visuais no projeto atual:
+### 2. `max_position_embeddings` no vLLM
+O vLLM recusa um `max_model_len` maior que o `max_position_embeddings` do `config.json` do modelo (32.768 nos Qwen2.5-Instruct), mesmo quando o modelo aceita contextos maiores com RoPE scaling. O motor vLLM do lb-ds define `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1` (sem sobrescrever um valor já presente no ambiente) para aceitar esses contextos.
 
-### 1. Instruções "Assistente Fake" e Template vLLM Immediate EOS
-Modelos com sufixo `Instruct` (e.g. Qwen2.5-7B-Instruct) se alimentados via endpoint de vLLM puros sem formatação perdem o compasso gerando EOS vazio na predição de Lotes (`output_tokens=1`). Por conta disso, todos os motores vLLM injetam a sobreposição forçada das tags (`<|im_start|>user...<|im_end|>\n<|im_start|>assistant`) antes da predição com a função `apply_chat_template`. Use a mesma manobra via SDK de inferências locais avulsas.
+## 🔭 Trabalhos futuros
 
-### 2. O Teto do QWEN em `max_position_embeddings` e Modelos em Disco (vLLM)
-O vLLM barra compilações de contextos maiores que a chave declarada de treinamento original `max_position_embeddings` do `config.json` dos modelos (por exemplo, 32.768 tokens para todos QWEN-Instruct, que apesar de receber context length altos usando rope context, quebravam em start de pipeline VLLM puro pois não identificam isso via HF). A variável Global Root implementada e mitigatória em nosso pipeline é `VLLM_ALLOW_LONG_MAX_MODEL_LEN=1`. Se o seu modelo em desenvolvimento base não for local (apontando de um disco via Config na raiz), a mitigação com fallback interno falhará causando crash, exigindo referências locais.
-
-## 🚀 Próximas Funcionalidades / Roadmap (Como Extender)
-
-As próximas features ou evoluções estruturais para novos Pesquisadores que entrarem no Hub de desenvolvimento se guiam pelos seguintes North-Stars:
-
-- **Evolução FSDP e Motores Multi-GPU via Data Parallel Simples**
-  O HuggingFace Trainer implementa nativamente DDP. No estado atual, o treino usa paralelismo de modelo num único processo (`device_map="auto"`, camadas distribuídas entre as GPUs), e a fused cross-entropy do Liger é desligada automaticamente nesse modo para evitar *device mismatch* (ver a seção do Liger Kernel). Vale investir em expor no YAML opções de DDP/DeepSpeed (ZeRO)/FSDP, com um `__main__` compatível com `accelerate launch`/`torchrun`.
-- **Implementar suporte Universal Multimodal (QVL-Visuals ou LLama 3.2 Vision)**
-  A malha Dataset e `Curriculum.Entrada` foram pensados ao redor de colunas String (Input/Output). O roadmap almeja que `entrada.formato_imagem` abra uma dimensão onde a API envia tensores de imagem e os motores abstratos de `predicoes.py` manipulem embeddings visuais mantendo as mesmas métricas quantitativas limpas da malha preexistente.
+- **Treino distribuído (DDP, DeepSpeed/ZeRO, FSDP)**: hoje o treino roda num único processo com `device_map="auto"` (camadas distribuídas entre as GPUs, ou seja, paralelismo de modelo), e nesse modo a fused cross-entropy do Liger é desligada (ver a seção do Liger Kernel). Expor DDP, DeepSpeed (ZeRO) ou FSDP no YAML exigiria um ponto de entrada compatível com `accelerate launch`/`torchrun`.
+- **Modelos multimodais** (ex: Qwen-VL, Llama 3.2 Vision): o dataset e os motores de predição trabalham com pares de texto (prompt e resposta). Entradas com imagem exigiriam estender a carga do dataset e os motores de `predicoes.py`.

@@ -1,7 +1,7 @@
 # Do Treinamento ao Ollama — Guia Passo a Passo
 
-Este guia mostra como exportar seu modelo fine-tuned em HF safetensors,
-converter para GGUF com llama.cpp, e importar no Ollama.
+Este guia mostra como exportar o modelo treinado em HF safetensors, converter para
+GGUF com llama.cpp e importar no Ollama.
 
 ---
 
@@ -17,13 +17,17 @@ lbds-predizer treina_meu_modelo.yaml --merge --quant 16bit
 > compatíveis com `convert_hf_to_gguf.py`. Use sempre **16-bit** se pretende
 > converter para GGUF.
 
-A pasta de saída será criada ao lado do `treina_meu_modelo.yaml`, por exemplo:
+A pasta de saída é criada ao lado da pasta do modelo (`modelo.saida` no YAML), com o
+formato no nome: `<modelo.saida>(merged_16bit)/` para um modelo LoRA, ou
+`<modelo.saida>(export_16bit)/` quando o modelo treinado já é full. Por exemplo, com
+`modelo.saida: ./modelos/meu_modelo`:
 ```
-experimentos/summa_qualifica/merged_google_gemma-3-4b-it_(16bit)/
+modelos/meu_modelo(merged_16bit)/
 ├── config.json
 ├── model*.safetensors
 ├── tokenizer.json
-├── Modelfile           ⬅️ gerado automaticamente 
+├── Modelfile           ⬅️ gerado no merge
+├── treinamento/        ⬅️ cópia dos relatórios e gráficos do treino
 └── ...
 ```
 
@@ -78,8 +82,8 @@ O binário ficará em `build/bin/llama-quantize`.
 cd ~/llama.cpp
 
 # Converter para GGUF F16 (precisão máxima)
-python3 convert_hf_to_gguf.py /caminho/para/merged_modelo_(16bit) \
-    --outfile /caminho/para/merged_modelo_(16bit)/modelo-f16.gguf \
+python3 convert_hf_to_gguf.py "/caminho/para/meu_modelo(merged_16bit)" \
+    --outfile "/caminho/para/meu_modelo(merged_16bit)/modelo-f16.gguf" \
     --outtype f16
 ```
 
@@ -93,14 +97,14 @@ python3 convert_hf_to_gguf.py /caminho/para/merged_modelo_(16bit) \
 ```bash
 # Q4_K_M — bom equilíbrio tamanho/qualidade (~4 bits)
 ~/llama.cpp/build/bin/llama-quantize \
-    /caminho/para/merged_modelo_(16bit)/modelo-f16.gguf \
-    /caminho/para/merged_modelo_(16bit)/modelo-q4_k_m.gguf \
+    "/caminho/para/meu_modelo(merged_16bit)/modelo-f16.gguf" \
+    "/caminho/para/meu_modelo(merged_16bit)/modelo-q4_k_m.gguf" \
     Q4_K_M
 
 # Q8_0 — maior qualidade (~8 bits)
 ~/llama.cpp/build/bin/llama-quantize \
-    /caminho/para/merged_modelo_(16bit)/modelo-f16.gguf \
-    /caminho/para/merged_modelo_(16bit)/modelo-q8_0.gguf \
+    "/caminho/para/meu_modelo(merged_16bit)/modelo-f16.gguf" \
+    "/caminho/para/meu_modelo(merged_16bit)/modelo-q8_0.gguf" \
     Q8_0
 ```
 
@@ -120,7 +124,7 @@ Tipos comuns de quantização:
 
 ## 5. Ajustar o Modelfile
 
-O `Modelfile` gerado automaticamente contém um placeholder:
+O `Modelfile` gerado no merge contém um placeholder:
 
 ```
 FROM <./MeuModelo.gguf>
@@ -138,7 +142,7 @@ FROM ./modelo-q4_k_m.gguf
 
 ```bash
 # entrar na pasta que contém o modelo e o Modelfile
-cd /caminho/para/merged_modelo_(16bit)
+cd "/caminho/para/meu_modelo(merged_16bit)"
 
 # Criar modelo no Ollama
 ollama create meu-modelo -f Modelfile
@@ -163,7 +167,7 @@ curl http://localhost:11434/api/chat -d '{
 ## Resumo do fluxo
 
 ```
-avaliar.py --merge --quant 16bit
+lbds-predizer --merge --quant 16bit
           │
           ▼
    HF safetensors + Modelfile

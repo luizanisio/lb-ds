@@ -1,35 +1,50 @@
 # Comparação de Extrações de Documentos
 
-## 🎯 Objetivo do Módulo (Visão Geral)
-O comando `lbds-comparar` (módulo `lbds.comparacao.pipeline`) é uma **ferramenta genérica e agnóstica** projetada para automatizar o desafio de avaliar se um modelo LLM previu os dados que deveriam ter sido previstos. Ele avalia e compara extrações brutas de textos não-estruturados para JSON estruturados produzidas por diversos "Modelos Candidatos" em oposição a um "Modelo Base" de referência (um gabarito humano ou um modelo professor), calculando um vasto array de métricas e consolidando os documentos em classes de dificuldade que darão insumos para gerar um Dataset de fine-tuning Curriculum Learning.
+O comando `lbds-comparar` (módulo `lbds.comparacao.pipeline`) compara as extrações de vários
+modelos candidatos com as de um modelo base de referência (um gabarito humano ou um modelo
+professor). As extrações podem ser JSONs estruturados ou texto livre. Para cada documento, campo
+e métrica, o comando calcula a similaridade com a referência; depois produz estatística
+frequentista e bayesiana entre os modelos e divide os documentos em níveis de dificuldade, para
+o treino com curriculum no `lbds-treinar`.
 
-## 🚀 Funcionalidades Principais
-- **Algoritmos de Ponta**: Suporta métricas clássicas de n-gram (ROUGE-1, ROUGE-2, ROUGE-L), similaridade semântica a nível de palavra baseada no transformer (BERTScore), similaridade semântica global de vetores sintéticos (Sentence-BERT), e distância exata via Levenshtein.
-- **Aplicação Mapeada**: O YAML permite que você especifique exatamente em quais campos aplicará essas regras. Textos curtos e precisos vão com Levenshtein/ROUGE-2. Textos de resumos discursivos vão com BERTscore/SBERT. A agregação hierárquica lida muito bem com listas ordenadas.
-- **Painéis Visuais Categóricos**: Analisa, gera subplanilhas de relatórios individuais por documento, exibe gráficos consolidando "Vitórias e Empates F1 Global F1 Estrutural" em agrupamentos visualmente ricos para pesquisadores avaliarem arquiteturas promissoras.
-- **Divisão Baseada na Dificuldade**: Usando as pontuações compostas de taxa de F1 versus o volume descritivo original total detectado na Referência, a ferramenta gera matrizes e subdivide a população de documentos processados nas gavetas de "fácil/médio/difícil", distribuindo dados em proporções corretas de valid/teste/treino sob forte previsibilidade estratificada controlada pela SEED contínua.
+## 🎯 O que o comando produz
+- **Métricas por campo**: ROUGE-1, ROUGE-2 e ROUGE-L (sobreposição de n-gramas), Levenshtein
+  (distância de edição), BERTScore (embeddings contextuais por token) e Sentence-BERT (embeddings
+  de sentenças). O YAML define as métricas de cada campo do JSON. Nos exemplos, campos curtos e
+  exatos (datas, valores) usam Levenshtein, listas usam ROUGE-1 e textos longos usam ROUGE-L,
+  BERTScore ou SBERT.
+- **Planilha, gráficos e relatórios**: planilha Excel e CSV com as métricas de cada documento,
+  boxplots por campo e métrica, comparativos entre modelos por campo, gráficos de tokens e tempo
+  de geração e relatórios em Markdown.
+- **Estatística**: frequentista (Friedman, Wilcoxon com Holm, Nemenyi) e bayesiana pareada
+  (`baycomp`, com ROPE), descritas nas seções abaixo.
+- **Divisão por dificuldade**: para cada modelo, o escore de um documento é a soma dos F1 de
+  `(global)` e `(estrutura)` menos o número de chaves da referência normalizado entre 0 e 1
+  (documentos com mais chaves recebem escore menor). Os 30% de menor escore são `dificil`, os 40%
+  seguintes `medio` e os 30% restantes `facil`. Dentro de cada nível, os documentos são sorteados
+  (semente fixa) entre treino, validação e teste nas proporções de `execucao.divisao`; com
+  `execucao.divisao.arquivo_referencia`, a coluna `alvo` é copiada de um CSV ou parquet existente.
 
-## 🛠️ Como Executar (Início Rápido)
-O script é agnóstico a comandos secundários e funciona via cardápio de entrada baseado nos seus arquivos YAML de experimento:
+## 🛠️ Como Executar
+O YAML pode ser passado como argumento posicional ou com `--config`:
 
 ```bash
-# Para rodar a análise completa (extração, comparação e relatórios) com um yaml específico:
-lbds-comparar --config ./experimento_revisoes/meu_config_comparacao.yaml
+# Comparação completa (carga das extrações, métricas, estatística, gráficos e planilha)
+lbds-comparar ./experimento_revisoes/meu_config_comparacao.yaml
 
-# Para utilizar o console guiado (sem parâmetros informados):
+# Sem argumentos: menu para escolher um YAML da pasta atual ou criar um novo
 lbds-comparar
 
-# Para criar um YAML de exemplo comentado:
+# YAML de exemplo comentado (entradas em parquet/csv; --formato pasta para pastas de JSON)
 lbds-comparar --init meu_config_comparacao.yaml
 
-# Para REGERAR apenas os gráficos, estatísticas, análise bayesiana ou a planilha base
-# (sem refazer a análise pesada via NLP; exige que a análise principal já tenha rodado)
-# (--estatisticas refaz a análise frequentista e a bayesiana)
-lbds-comparar --config ./experimento_revisoes/meu_config_comparacao.yaml --graficos --estatisticas --planilha
+# Refaz só os gráficos, a estatística (frequentista e bayesiana) ou a planilha, sem recalcular
+# as métricas (exige que a comparação completa já tenha rodado)
+lbds-comparar ./experimento_revisoes/meu_config_comparacao.yaml --graficos --estatisticas --planilha
 ```
 
 ## ⚙️ Configuração (O Arquivo YAML)
-Todas as manobras e experimentos de comparação prescindem da necessidade de entrar no código. Você declara suas intenções dentro do arquivo `.yaml` de configuração, com as seguintes chaves de destaque:
+A configuração da comparação fica no arquivo `.yaml`, com as seguintes chaves principais:
 
 - **`misc`**: Configurações diversas do projeto.
   - `pastas_base`: (Opcional) Permite definir uma lista de diretórios base (absolutos ou relativos) que atua como prefixo para resolver todos os caminhos dinamicamente. O sistema tentará validar as pastas na ordem informada. Exemplo:
@@ -44,8 +59,8 @@ Todas as manobras e experimentos de comparação prescindem da necessidade de en
 - **`modelos_comparacao`**: (Lista) Os modelos comparados com a referência. Cada modelo usa `pasta` ou `arquivo` (`.parquet` ou `.csv`), além de `rotulo`, `alias` opcional (nome curto nas figuras e no recorte de protocolos), `baseline: true` opcional (linha de referência nos gráficos de custo-eficiência), `pasta_treinamento` opcional (curvas de treino) e `ativo: false` para desabilitar o modelo.
 - **`execucao.divisao`**: Define as frações destinadas à criação de splits (ex: `{treino: 0.7, teste: 0.2, validacao: 0.1}`). As proporções formam os CSVs em `/divisoes/`.
 - **`configuracao_comparacao.campos_parquet`**: Mapeamento das colunas de tabelas quando o modelo ou base são `.parquet` ou `.csv`. É aqui que fica o mapeamento original (`resposta`, `id`) e regras do dataset bruto:
-  - `saida_json`: (Opcional, Padrão `true`). Se definido como `false`, o pipeline assumirá que o conteúdo extraído da coluna (texto puro) deve ser encapsulado no formato `{"resposta": "texto puro"}` ao gerar os `.json` da base. Dessa forma, você lida corretamente com saídas de LLM que não são estruturadas nativamente.
-- **`configuracao_comparacao.campos`**: A engrenagem primordial. Dicionário declarativo dizendo em quais chaves do JSON de predição você irá aplicar `bertscore`, `rouge_l`, `rouge_1`, `rouge_2`, `levenshtein` ou `sbert*`. Há dois campos especiais: `(global)` compara o JSON inteiro e `(estrutura)` compara a presença das chaves ("o modelo ao menos trouxe a estrutura do campo?"). Quando não aparecem em nenhuma lista, ambos são incluídos automaticamente: `(global)` com ROUGE-L e `(estrutura)` com ROUGE-1.
+  - `saida_json`: (Opcional, Padrão `true`). Se definido como `false`, o pipeline assumirá que o conteúdo extraído da coluna (texto puro) deve ser encapsulado no formato `{"resposta": "texto puro"}` ao gerar os `.json` da base. É o caso de saídas de LLM em texto livre.
+- **`configuracao_comparacao.campos`**: Dicionário que define em quais chaves do JSON de predição aplicar `bertscore`, `rouge_l`, `rouge_1`, `rouge_2`, `levenshtein` ou `sbert*`. Há dois campos especiais: `(global)` compara o JSON inteiro e `(estrutura)` compara a presença das chaves ("o modelo ao menos trouxe a estrutura do campo?"). Quando não aparecem em nenhuma lista, ambos são incluídos automaticamente: `(global)` com ROUGE-L e `(estrutura)` com ROUGE-1.
   - **Campos não mapeados:** além de `(global)` e `(estrutura)`, o comparador avalia **apenas** os campos listados. Campos do JSON que não aparecem em nenhuma métrica não são comparados individualmente.
 - **`configuracao_comparacao.modelos`**: (Opcional) Permite sobrescrever os modelos SBERT e BERTScore padrão por modelos HuggingFace personalizados. Exemplo:
   ```yaml
@@ -67,7 +82,7 @@ Todas as manobras e experimentos de comparação prescindem da necessidade de en
     campo_id: "seq_documento_acordao"
     dataset_filtro: "fold <= 10" # (Opcional) Query Pandas aplicada sobre o arquivo
   ```
-- **`campos_virtuais`**: (Opcional) Dicionário que permite combinar o conteúdo de múltiplas chaves do JSON em um novo campo "virtual", gerado em tempo de execução durante a carga. Ideal para métricas globais (como SBERT) ou de Prompt (LLM-as-a-judge) que precisam avaliar grandes blocos de texto agregados.
+- **`campos_virtuais`**: (Opcional) Dicionário que permite combinar o conteúdo de múltiplas chaves do JSON em um novo campo "virtual", gerado em tempo de execução durante a carga. Útil para métricas (como SBERT) ou avaliações de juiz LLM que precisam avaliar um bloco de texto formado por vários campos.
   ```yaml
   campos_virtuais:
     Likert:
@@ -168,7 +183,7 @@ bayesiana/
 
 **Como ler o heatmap:** a cor comunica a categoria (verde = superior, azul = equivalente, vermelho = inferior, cinza = incerto), a intensidade comunica a magnitude da probabilidade posterior, e o número traz essa probabilidade explícita. `incerto` é categoria própria — ausência de evidência suficiente, não uma quarta relação. A diagonal é neutra porque `(Pi, Pi)` não é comparação.
 
-**Limiar Único (0.95):** Este mesmo limiar classifica as células do heatmap e os vereditos. Todas as células têm suas probabilidades balizadas por esse valor de exigência forte.
+**Limiar único (0,95):** o mesmo limiar classifica as células do heatmap e os vereditos.
 
 ### Recortes de protocolos
 
@@ -262,10 +277,10 @@ Ao finalizar a extração, o sistema gera um arquivo `extracao_finalizada.md` na
 - Registros com coluna `erro` preenchida no parquet são extraídos normalmente, mas com uma chave `"erro"` adicionada dentro do JSON gerado, permitindo que o fluxo existente os identifique e trate conforme a flag `ignorar_erro_extracao`.
 - Registros com JSON inválido na coluna `resposta` geram um arquivo `{id}.json` com `{"erro": "JSON inválido na resposta: ..."}`, mantendo rastreabilidade completa.
 
-## 🔄 Replicando Experimentos e Usando em Treino
-- Os **Relatórios Analíticos**, CSVs globais e Gráficos residirão perenemente na infraestrutura em `<saida.pasta>/`.
-- **Insumo para Treino**: A pasta `<saida.pasta>/divisoes` traz um `divisao_<base>_<modelo>.csv` (e `.xlsx`) por modelo, com o `id` de cada documento, as métricas por campo, a contagem de chaves e de tokens, a `dificuldade` (`facil`, `medio`, `dificil`), uma nota de dificuldade de 1 a 10 (`dificuldade_int`) e a fração sorteada em `alvo` (`treino`, `teste` ou `validacao`).
-- No projeto [`llms`](https://github.com/luizanisio/llms), esse CSV é indicado em `curriculum.divisao[x].arquivo` do YAML de treinamento (`treinar.py`) para o fine-tuning com curriculum learning.
+## 🔄 Uso das divisões no treino
+- Relatórios, CSVs e gráficos ficam em `<saida.pasta>/`.
+- **Divisões para o treino**: a pasta `<saida.pasta>/divisoes` traz um `divisao_<base>_<modelo>.csv` (e `.xlsx`) por modelo, com o `id` de cada documento, as métricas por campo, a contagem de chaves e de tokens, a `dificuldade` (`facil`, `medio`, `dificil`), uma nota de dificuldade de 1 a 10 (`dificuldade_int`) e a fração sorteada em `alvo` (`treino`, `teste` ou `validacao`).
+- Esse CSV é o `curriculum.divisao[].arquivo` do YAML do `lbds-treinar`; o `dataset_filtro` de cada etapa (ex.: `{"dificuldade": "facil"}`) seleciona os documentos da etapa. Veja [`treinamento.md`](treinamento.md).
 
 ## 📊 Exemplo de saída (Summa)
 

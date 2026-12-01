@@ -1,12 +1,12 @@
 # Unfreeze Progressivo e Modo Fusão — Guia Prático
 
 Guia de configuração das estratégias de **progressão de capacidade** (descongelamento
-progressivo) e **execução contínua** (modo fusão) do framework de treinamento.
+progressivo) e **execução contínua** (modo fusão) do `lbds-treinar`.
 
 **Público:** pesquisadores configurando novos treinamentos. Este guia cobre as decisões de
 design, os dois modos de execução, exemplos YAML completos e checklists de verificação.
 
-**Arquivos-chave do framework:**
+**Arquivos-chave do código:**
 - [`fusao.py`](../src/lbds/treinamento/fusao.py) — `ConfigFusao`, validador, dataset fundido, grupos de gating, `FusaoTrainer`, callback de marcadores, guarda de hash do resume.
 - [`trainer.py`](../src/lbds/treinamento/trainer.py) — `_aplicar_unfreeze_parcial()` (congelamento real), `_aplicar_regime_fusao()` (regime único do run fundido), `_train_fundido()` (orquestração).
 - [`pipeline.py`](../src/lbds/treinamento/pipeline.py) — `EtapaCurriculum` (campos `unfreeze_layers_from` / `unfreeze_layers_pct`), parse dual, whitelist `_CHAVES_ETAPA_VALIDAS`.
@@ -209,7 +209,7 @@ curriculum:
 
 ### 4.3 Checkpoint e resume
 
-Funciona com o mecanismo padrão do HF (`resume_from_checkpoint: true`). O framework salva
+Funciona com o mecanismo padrão do HF (`resume_from_checkpoint: true`). O lb-ds salva
 `fusao_spans.json` com um hash SHA-256 da configuração efetiva (tipo, LR, warmup, seed,
 batch efetivo, spans). No resume:
 

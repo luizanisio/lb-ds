@@ -43,13 +43,13 @@ A combinação dos scores entre janelas usa média ponderada. O peso de cada par
 
 ## Detecção Automática do Limite do Modelo
 
-O limite de tokens é lido automaticamente do campo `max_position_embeddings` do config do modelo via `transformers.AutoConfig`. Isso garante compatibilidade com qualquer modelo BERT.
+O limite de tokens é lido do campo `max_position_embeddings` do config do modelo via `transformers.AutoConfig`, de modo que acompanha o modelo configurado, sem valor fixo no código.
 
 ### Margem de Segurança Proporcional
 
 Em vez de subtrair um valor fixo (como 2 para `[CLS]`/`[SEP]`), o módulo aplica uma **margem proporcional** controlada pela constante `BERTSCORE_MAX_POSITION_PERCENTAGE` (padrão: 95%).
 
-Isso é mais robusto porque:
+Motivos:
 - Tokens especiais (`[CLS]`, `[SEP]`) são adicionados pela biblioteca `bert_score` internamente
 - O ciclo encode → decode → re-encode (necessário para a janela deslizante) pode gerar tokens extras
 - A margem proporcional escala automaticamente para modelos com contextos maiores
@@ -93,5 +93,5 @@ P, R, F1 = bscore(preds, trues, lang='pt', verbose=True)
 # Com modelo personalizado (jurídico)
 P, R, F1 = bscore(preds, trues, model_type='stjiris/bert-large-portuguese-cased-legal-mlm-mkd-nli-sts-v1')
 
-# Textos longos são tratados automaticamente — não é necessária nenhuma configuração adicional
+# Textos longos passam pela janela deslizante sem configuração adicional
 ```
