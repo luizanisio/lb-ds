@@ -31,11 +31,12 @@ YAML, lido pelas duas CLIs:
 ## 📦 Instalação
 O treino exige GPU NVIDIA e o stack do extra `[treino]`. Instale **antes** o PyTorch com CUDA, para o pip não trocá-lo por uma build CPU:
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu128
-pip install "lb-ds[treino]"
+pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+pip install "lb-ds[treino]"       # ou "lb-ds[completo]", para treinar e extrair com o vLLM no mesmo ambiente
 pip install liger-kernel          # recomendado (liger_kernel: true nos YAMLs)
 lbds-ambiente --extras treino     # confere pacotes, GPU, SDPA e variáveis
 ```
+Fixe a versão do torch quando o ambiente também tiver o vLLM (extra `[vllm]` ou `[completo]`): cada versão do vLLM exige uma versão exata do torch (o vLLM 0.18.1, com que o lb-ds foi validado, exige `torch==2.10.0`). Com o torch sem versão, o pip instala o mais recente e depois o troca pela versão do vLLM, às vezes por uma build de outra variante de CUDA.
 Sem o stack de treino, `lbds-treinar --treinar` e `lbds-predizer` param com uma mensagem que indica o que instalar. As ações leves (`--help`, `--datasets`, `--dicas`, `--graficos`, `--validar`, `--criar-exemplo` e `--consolidar-graficos`) não importam o PyTorch.
 
 ## 🛠️ Como executar
@@ -72,11 +73,15 @@ As chaves principais estão abaixo. `lbds-treinar --criar-exemplo` gera um YAML 
 
 - **`misc`**:
   - `pastas_base`: (Opcional) lista de pastas base (absolutas ou relativas ao YAML) para os caminhos relativos do arquivo (datasets, modelos, saídas). A primeira que existir é usada, o que permite rodar o mesmo YAML em máquinas diferentes.
-  - `pastas_modelos`: (Opcional) pastas onde procurar o modelo base quando ele é local.
+  - `pastas_modelos`: (Opcional) pastas onde procurar o modelo base quando ele é local. Caminhos relativos partem da pasta base ativa (ou da pasta do YAML).
   - `env_chave_criptografia`: nome da variável de ambiente com a chave Fernet, quando há dados criptografados.
 
 - **`modelo`**:
-  - `base_model_name`: identificador no Hugging Face (ex: `Qwen/Qwen2.5-1.5B-Instruct`) ou caminho de um modelo local.
+  - `base_model_name`: identificador no Hugging Face (ex: `Qwen/Qwen2.5-1.5B-Instruct`) ou caminho de um modelo local. O valor é procurado, nesta ordem, como caminho exato, na pasta do YAML, em cada pasta de `pastas_modelos` e na pasta base. Se não for encontrado em nenhum desses lugares, segue sem alteração para o Hugging Face. Por isso, um nome sem a organização (ex: `Qwen2.5-1.5B-Instruct`) só funciona se existir uma cópia local com esse nome. Para obtê-la:
+    ```bash
+    hf download Qwen/Qwen2.5-1.5B-Instruct --local-dir modelos/Qwen2.5-1.5B-Instruct
+    ```
+    Use o nome completo (`Qwen/...`) quando quiser que o modelo seja baixado direto do Hub, sem cópia local.
   - `saida`: pasta do modelo treinado. Os checkpoints ficam em `chkpt/`, e os relatórios e gráficos na pasta de treinamento (ver `alias`).
   - `alias`: (Opcional) Alias descritivo do experimento (ex: `"Grupo01-MINI curriculum"`). Se preenchido, a pasta de relatórios e logs será nomeada `treinamento (<alias>)` em vez de `treinamento`, o que distingue as pastas de experimentos diferentes quando elas são reunidas para comparação. Se o alias for adicionado **depois** de um treinamento já iniciado, a pasta `treinamento` existente é **renomeada** para `treinamento (<alias>)` na próxima execução.
   - `ollama`, `ollama_base`, `ollama_url`: (Opcional) nomes do modelo treinado e do modelo base no Ollama e URL da API, usados por `lbds-predizer --engine ollama`.

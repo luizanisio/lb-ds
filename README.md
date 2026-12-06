@@ -56,8 +56,9 @@ pip install "lb-ds[completo]"     # todos os extras acima
 ```
 
 O extra `[treino]` não instala o PyTorch: instale antes a build com CUDA adequada à GPU
-(ex.: `pip install torch --index-url https://download.pytorch.org/whl/cu128`), senão o pip pode
-trazer uma build só para CPU. O `liger-kernel` (recomendado) e o `flash-attn` (opcional) também
+(ex.: `pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128`), senão o pip pode
+trazer uma build só para CPU. Com o vLLM no mesmo ambiente (`[vllm]` ou `[completo]`), use a versão do
+torch que ele exige (o vLLM 0.18.1 exige `torch==2.10.0`). O `liger-kernel` (recomendado) e o `flash-attn` (opcional) também
 ficam de fora; o [`docs/treinamento.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento.md) traz os comandos.
 
 Versão de desenvolvimento (direto do GitHub):
