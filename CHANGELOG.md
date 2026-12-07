@@ -3,7 +3,7 @@
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/). Para reproduzir
 resultados publicados, fixe a versão exata (`lb-ds==X.Y.Z`).
 
-## [Não publicado]
+## [0.2.1] — 2026-12-07
 
 Ajustes vindos do teste de reprodução do artigo SAC 2027 (WSL Debian, RTX 3060).
 
