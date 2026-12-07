@@ -61,6 +61,15 @@ trazer uma build só para CPU. Com o vLLM no mesmo ambiente (`[vllm]` ou `[compl
 torch que ele exige (o vLLM 0.18.1 exige `torch==2.10.0`). O `liger-kernel` (recomendado) e o `flash-attn` (opcional) também
 ficam de fora; o [`docs/treinamento.md`](https://github.com/luizanisio/lb-ds/blob/main/docs/treinamento.md) traz os comandos.
 
+Sem restrições, o pip instala as versões mais recentes do vLLM, do torch e do pandas, que podem não ter
+sido testadas com o lb-ds. Para instalar o stack validado, gere as versões testadas e passe-as ao pip
+(`--constraints` existe a partir da versão 0.2.1):
+
+```bash
+lbds-ambiente --constraints restricoes.txt
+pip install "lb-ds[completo]" -c restricoes.txt --extra-index-url https://download.pytorch.org/whl/cu128
+```
+
 Versão de desenvolvimento (direto do GitHub):
 
 ```bash

@@ -346,7 +346,7 @@ def carregar_config(yaml_path: str) -> Dict[str, Any]:
     return config
 
 
-def validar_config(config: Dict[str, Any]) -> List[str]:
+def validar_config(config: Dict[str, Any], apenas_prompt: bool = False) -> List[str]:
     """Valida a configuração antes de iniciar o processamento.
 
     Verifica existência de arquivos/diretórios críticos e coerência
@@ -355,11 +355,20 @@ def validar_config(config: Dict[str, Any]) -> List[str]:
 
     Args:
         config: configuração já carregada via carregar_config
+        apenas_prompt: validação para ``--prompt``, que só monta o prompt.
+            Modelo local ou adaptador LoRA ausentes (ex.: protocolo ainda
+            não treinado) viram aviso em vez de erro.
 
     Returns:
         Lista de mensagens de erro. Lista vazia = tudo ok.
     """
     erros: List[str] = []
+
+    def _ausente(msg: str) -> None:
+        if apenas_prompt:
+            print(f"   ⚠️  {msg.splitlines()[0]} (--prompt segue sem ele)")
+        else:
+            erros.append(msg)
 
     # --- Modelo ---
     caminho_modelo = config["modelo"]["caminho"]
@@ -373,14 +382,14 @@ def validar_config(config: Dict[str, Any]) -> List[str]:
             )
     else:
         if not os.path.exists(caminho_modelo):
-            erros.append(
+            _ausente(
                 f"Modelo não encontrado: '{caminho_modelo}'\n"
                 f"   Verifique modelo.caminho no YAML."
             )
 
     lora = config["modelo"].get("lora", "")
     if lora and not os.path.exists(lora):
-        erros.append(
+        _ausente(
             f"Adaptador LoRA não encontrado: '{lora}'\n"
             f"   Verifique modelo.lora no YAML."
         )
@@ -2573,7 +2582,7 @@ Retomada: itens já processados com sucesso são ignorados automaticamente.
         sys.exit(1)
 
     # --- Validação pré-execução ---
-    erros_validacao = validar_config(config)
+    erros_validacao = validar_config(config, apenas_prompt=args.prompt)
     if erros_validacao:
         print(f"\n❌ {len(erros_validacao)} erro(s) de validação encontrado(s):")
         for i, erro in enumerate(erros_validacao, 1):
@@ -2746,6 +2755,11 @@ Retomada: itens já processados com sucesso são ignorados automaticamente.
                 print(f"System prompt: {system_prompt[:200]}...")
             else:
                 print("(sem system prompt — chat template aplicado apenas com role=user)")
+            if not os.path.exists(config["modelo"]["caminho"]):
+                print("ℹ️  Modelo local ainda não existe: o chat template não foi aplicado "
+                      "(o conteúdo preenchido acima é o que vai no papel 'user').")
+                print("="*80)
+                sys.exit(0)
             print("Carregando tokenizer do HuggingFace...")
             try:
                 from transformers import AutoTokenizer

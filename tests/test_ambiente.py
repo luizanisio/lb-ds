@@ -126,3 +126,25 @@ def test_recomendado_ausente_gera_aviso_e_nao_erro(monkeypatch):
     assert res["pacote-recomendado-inexistente"]["status"] == "aviso"
     assert res["pacote-recomendado-inexistente"]["dica"] == "dica do recomendado"
     assert res["pacote-obrigatorio-inexistente"]["status"] == "erro"
+
+
+@pytest.mark.parametrize("pedido", ["todos", "completo"])
+def test_todos_e_completo_nao_exigem_dev(pedido):
+    r = ambiente.verificar(extras=[pedido], importar=False, gpu=False)
+    assert "dev" not in r["extras_exigidos"]
+    assert {"bert", "treino", "vllm"} <= set(r["extras_exigidos"])
+    r_dev = ambiente.verificar(extras=["dev"], importar=False, gpu=False)
+    assert r_dev["extras_exigidos"] == ["dev"]
+
+
+def test_constraints_com_versoes_testadas(tmp_path, capsys):
+    texto = ambiente.texto_constraints()
+    linhas = [l for l in texto.splitlines() if l and not l.startswith("#")]
+    assert linhas == [f"{n}=={v}" for n, v in sorted(CFG.VERSOES_TESTADAS.items())]
+    destino = tmp_path / "restricoes.txt"
+    assert ambiente.main(["--constraints", str(destino)]) == 0
+    assert destino.read_text(encoding="utf-8") == texto
+    assert ambiente.main(["--constraints", str(destino)]) == 1      # não sobrescreve
+    capsys.readouterr()
+    assert ambiente.main(["--constraints"]) == 0                     # sem arquivo: imprime
+    assert "torch==" in capsys.readouterr().out

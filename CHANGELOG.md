@@ -3,6 +3,27 @@
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/). Para reproduzir
 resultados publicados, fixe a versão exata (`lb-ds==X.Y.Z`).
 
+## [Não publicado]
+
+Ajustes vindos do teste de reprodução do artigo SAC 2027 (WSL Debian, RTX 3060).
+
+### Adicionado
+- `lbds-ambiente --constraints [ARQUIVO]`: grava as versões testadas (`VERSOES_TESTADAS`) no
+  formato do `pip -c`. Sem restrições, `pip install "lb-ds[completo]"` trazia vLLM, torch e pandas
+  mais novos que os validados. As 22 versões bastam para o pip resolver o stack do artigo
+  (torch 2.10.0+cu128, vLLM 0.18.1, numpy 2.2.6).
+
+### Alterado
+- `lbds-extrair --prompt`: modelo local ou adaptador LoRA ausentes (protocolo ainda não treinado)
+  viram aviso; o prompt preenchido é exibido sem o chat template. A extração continua exigindo o
+  modelo.
+- `lbds-treinar --datasets`: "Eval Global" dispensado (etapas com os mesmos IDs de validação)
+  aparece como informação (ℹ), não mais com ❌.
+
+### Corrigido
+- `lbds-ambiente --extras todos` (e `completo`) exigia também o extra `[dev]` (pytest) e falhava
+  em ambientes de uso; o `[dev]` agora só é exigido por nome.
+
 ## [0.2.0] — 2026-11-30
 
 ### Adicionado

@@ -37,6 +37,11 @@ pip install liger-kernel          # recomendado (liger_kernel: true nos YAMLs)
 lbds-ambiente --extras treino     # confere pacotes, GPU, SDPA e variáveis
 ```
 Fixe a versão do torch quando o ambiente também tiver o vLLM (extra `[vllm]` ou `[completo]`): cada versão do vLLM exige uma versão exata do torch (o vLLM 0.18.1, com que o lb-ds foi validado, exige `torch==2.10.0`). Com o torch sem versão, o pip instala o mais recente e depois o troca pela versão do vLLM, às vezes por uma build de outra variante de CUDA.
+Para fixar de uma vez todo o stack com que o lb-ds foi validado (torch, vLLM, transformers, peft, trl, numpy, pandas...), use as versões testadas como restrições do pip (a partir da 0.2.1):
+```bash
+lbds-ambiente --constraints restricoes.txt
+pip install "lb-ds[completo]" liger-kernel -c restricoes.txt --extra-index-url https://download.pytorch.org/whl/cu128
+```
 Sem o stack de treino, `lbds-treinar --treinar` e `lbds-predizer` param com uma mensagem que indica o que instalar. As ações leves (`--help`, `--datasets`, `--dicas`, `--graficos`, `--validar`, `--criar-exemplo` e `--consolidar-graficos`) não importam o PyTorch.
 
 ## 🛠️ Como executar

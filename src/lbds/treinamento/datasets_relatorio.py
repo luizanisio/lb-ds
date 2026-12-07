@@ -217,8 +217,12 @@ def gerar_relatorio_datasets(yaml_path: str, print_console: bool = True) -> Opti
             relatorio_linhas.append(f"\n- Erro ao computar validação unificada: {str(e)}")
         
         if print_console:
-            emoji = "✅" if check["necessario"] else "❌"
-            print_cores(f"   {emoji} Eval Global: {check['motivo']}", color_auto=False)
+            # Eval global dispensado (ex.: etapas com os mesmos IDs de validação) é
+            # informação, não erro: a avaliação por etapa já cobre o mesmo conjunto.
+            if check["necessario"]:
+                print_cores(f"   ✅ Eval Global: {check['motivo']}", color_auto=False)
+            else:
+                print_cores(f"   <cinza>ℹ Eval Global dispensado: {check['motivo']}</cinza>", color_auto=False)
             if check["ids_por_etapa"]:
                 for alias, ids in check["ids_por_etapa"].items():
                     print_cores(f"      → {alias}: {len(ids)} IDs de validação", color_auto=False)

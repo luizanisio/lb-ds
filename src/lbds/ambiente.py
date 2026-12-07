@@ -16,7 +16,8 @@ Uso:
     lbds-ambiente                      # base + estado dos extras
     lbds-ambiente --extras bert        # exige também o extra [bert]
     lbds-ambiente --extras treino      # perfil de treino (lbds-treinar, lbds-predizer)
-    lbds-ambiente --extras todos --json
+    lbds-ambiente --extras todos --json # todos os extras de uso (sem o [dev])
+    lbds-ambiente --constraints restricoes.txt   # grava as versões testadas para o pip -c
     python -m lbds ambiente
 
 Código de saída: 0 = ok; 1 = problema na base; 2 = problema em extra exigido.
@@ -402,10 +403,12 @@ def verificar(extras=None, importar=True, gpu=True, env_file=None, pasta_yaml=No
         grupos = agrupar(requisitos) if requisitos else {"base": {}}
         resultado["extras_disponiveis"] = sorted(g for g in grupos if g != "base")
         pedidos = set(extras or [])
+        # "todos" e "completo" cobrem os extras de uso; o [dev] (pytest) só é exigido por nome
+        extras_uso = set(resultado["extras_disponiveis"]) - {"completo", "dev"}
         if "todos" in pedidos:
-            pedidos = set(resultado["extras_disponiveis"]) - {"completo"}
+            pedidos = (pedidos - {"todos"}) | extras_uso
         if "completo" in pedidos:
-            pedidos = (pedidos - {"completo"}) | (set(resultado["extras_disponiveis"]) - {"completo"})
+            pedidos = (pedidos - {"completo"}) | extras_uso
         desconhecidos = pedidos - set(grupos)
         if desconhecidos:
             resultado["avisos"].append(f"extras desconhecidos ignorados: {', '.join(sorted(desconhecidos))}")
@@ -444,7 +447,8 @@ def _comandos_correcao(r):
     if extras:
         cmds.append(f'pip install "lb-ds[{",".join(extras)}]"')
     if cmds and r.get("gpu", {}).get("torch") not in (None, "não instalado"):
-        notas.append("ambiente com torch já configurado: acrescente -c <arquivo de versões fixas> ao pip "
+        notas.append("ambiente com torch já configurado: gere as versões testadas com "
+                     "lbds-ambiente --constraints restricoes.txt e acrescente -c restricoes.txt ao pip, "
                      "para não alterar torch/vLLM")
     for p in r["pacotes"]:
         if p.get("dica"):
@@ -580,12 +584,39 @@ def imprimir(r):
         p(f"   💡 <cinza>{n}</cinza>")
 
 
+def texto_constraints() -> str:
+    """Versões testadas (``VERSOES_TESTADAS``) no formato de restrições do pip."""
+    linhas = [
+        f"# Versões com que o lb-ds {__version__} foi testado (gerado por lbds-ambiente --constraints).",
+        "# Uso: pip install \"lb-ds[completo]\" -c restricoes.txt --extra-index-url "
+        "https://download.pytorch.org/whl/cu128",
+        "# O índice do PyTorch traz o torch com CUDA; troque cu128 pela versão de CUDA da sua GPU.",
+        "# Restrições só fixam a versão de quem for instalado; não instalam pacotes.",
+    ]
+    linhas += [f"{nome}=={versao}" for nome, versao in sorted(CFG.VERSOES_TESTADAS.items())]
+    return "\n".join(linhas) + "\n"
+
+
+def escrever_constraints(destino: str) -> int:
+    texto = texto_constraints()
+    if destino == "-":
+        sys.stdout.write(texto)
+        return 0
+    if os.path.exists(destino):
+        print(f"❌ {destino} já existe; escolha outro nome ou apague o arquivo.", file=sys.stderr)
+        return 1
+    Path(destino).write_text(texto, encoding="utf-8")
+    print(f"✅ {len(CFG.VERSOES_TESTADAS)} versões testadas gravadas em {destino}")
+    print(f'   pip install "lb-ds[completo]" -c {destino} --extra-index-url https://download.pytorch.org/whl/cu128')
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="lbds-ambiente",
         description="Verifica pacotes, GPU e variáveis de ambiente usados pelo lb-ds e orienta a correção.")
     parser.add_argument("--extras", nargs="+", default=[], metavar="EXTRA",
-                        help="extras a exigir (ex.: bert vllm apis-extras; 'todos' = todos)")
+                        help="extras a exigir (ex.: bert vllm apis-extras; 'todos' = todos os de uso, sem o dev)")
     parser.add_argument("--sem-importar", action="store_true",
                         help="não testa o import dos pacotes (mais rápido; só versões)")
     parser.add_argument("--sem-gpu", action="store_true", help="não verifica GPU/torch")
@@ -594,8 +625,14 @@ def main(argv=None) -> int:
     parser.add_argument("--yaml", dest="caminho_yaml", default=None, metavar="ARQUIVO",
                         help="YAML de referência para a busca do .env (como nas CLIs)")
     parser.add_argument("--json", action="store_true", help="saída em JSON")
+    parser.add_argument("--constraints", nargs="?", const="-", default=None, metavar="ARQUIVO",
+                        help="grava as versões com que o lb-ds foi testado no formato do 'pip -c' "
+                             "(sem ARQUIVO: imprime) e encerra")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
+
+    if args.constraints is not None:
+        return escrever_constraints(args.constraints)
 
     pasta_yaml = os.path.dirname(os.path.abspath(args.caminho_yaml)) if args.caminho_yaml else None
     r = verificar(extras=args.extras, importar=not args.sem_importar, gpu=not args.sem_gpu,
