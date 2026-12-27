@@ -382,7 +382,7 @@ lora:
 - [ ] Marcadores virtuais nos gráficos (linhas violeta)
 - [ ] Eventos `🪧 SPAN INICIADO (virtual)` no `treinamento_eventos.md`
 - [ ] **Nenhum** log de reload, troca de etapa ou "Etapa X/N"
-- [ ] Um único "melhor global" (todo o run compete pelo mesmo eval)
+- [ ] O marcador "Menor eval loss do treino" corresponde ao modelo salvo (todo o run compete pelo mesmo eval)
 
 ---
 

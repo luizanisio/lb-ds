@@ -10,6 +10,41 @@ from lbds.treinamento.config import YamlTreinamento
 # Helpers para formatação do relatório
 # ---------------------------------------------------------------------------
 
+def posicao_no_treino(stats: Dict[str, Any]) -> Dict[str, Any]:
+    """Posição do melhor checkpoint e totais de steps e épocas no treino inteiro.
+
+    Em ``stats``, ``best_checkpoint_step`` conta os steps de todas as etapas do curriculum,
+    mas ``global_step`` e ``epoch`` são só da etapa que terminou. ``step_offset`` e
+    ``epoch_offset`` (acumulado das etapas anteriores; ausentes em etapa única e no modo
+    fundido) põem os dois na mesma escala.
+
+    Returns:
+        dict: ``steps`` e ``epocas`` do treino até o fim da etapa, prontos para exibição;
+        ``steps_total``; ``pct_best`` e ``epoca_best`` (None se não houver melhor checkpoint)
+    """
+    step_offset = stats.get("step_offset") or 0
+    epoch_offset = stats.get("epoch_offset") or 0
+    steps_etapa = stats.get("global_step") or 0
+    epocas_etapa = stats.get("epoch")
+    steps_total = step_offset + steps_etapa
+
+    steps, epocas = str(steps_total), "?" if epocas_etapa is None else str(round(epocas_etapa, 4))
+    if step_offset:
+        steps += f" ({steps_etapa} nesta etapa)"
+        if epocas_etapa is not None:
+            epocas = f"{round(epoch_offset + epocas_etapa, 4)} ({epocas} nesta etapa)"
+
+    best = stats.get("best_checkpoint_step")
+    pct_best = epoca_best = None
+    if best and steps_etapa:
+        pct_best = best / steps_total * 100
+        if epocas_etapa:
+            epoca_best = round(epoch_offset + (best - step_offset) * epocas_etapa / steps_etapa, 2)
+
+    return {"steps": steps, "epocas": epocas, "steps_total": steps_total,
+            "pct_best": pct_best, "epoca_best": epoca_best}
+
+
 def _formatar_mem_gpu(before: dict, after: dict) -> list:
     """Formata a seção de memória GPU comparando antes/depois.
     
@@ -534,6 +569,7 @@ class GeradorRelatorio:
 
         # 4. Treinamento
         if train_stats:
+            posicao = posicao_no_treino(train_stats)
             conteudo.append("\n## 4. Resultados do Treinamento")
             
             # Tabela de métricas principais
@@ -552,6 +588,8 @@ class GeradorRelatorio:
             for k, v in train_stats.items():
                 if k in metrics_map:
                     val = f"{v:.4f}" if isinstance(v, float) else str(v)
+                    if k == "epoch":
+                        val = posicao["epocas"]
                     conteudo.append(f"| {metrics_map[k]} | {val} |")
                 elif k.startswith("train_") or k == "loss":
                      # Outras métricas de treino
@@ -559,7 +597,7 @@ class GeradorRelatorio:
             
             # Adiciona outras métricas importantes se presentes
             if 'global_step' in train_stats:
-                conteudo.append(f"| Steps Totais | {train_stats['global_step']} |")
+                conteudo.append(f"| Steps Totais | {posicao['steps']} |")
             
             # --- Melhor Checkpoint ---
             if train_stats.get('best_checkpoint'):
@@ -582,9 +620,8 @@ class GeradorRelatorio:
                     conteudo.append(f"| Instâncias processadas | {_inst_fmt} |")
                 
                 # Cálculo de eficiência: % do treinamento até o melhor ponto
-                if train_stats.get('best_checkpoint_step') and train_stats.get('global_step'):
-                    _pct = (train_stats['best_checkpoint_step'] / train_stats['global_step']) * 100
-                    conteudo.append(f"| Posição no treinamento | {_pct:.1f}% dos steps |")
+                if posicao["pct_best"] is not None:
+                    conteudo.append(f"| Posição no treinamento | {posicao['pct_best']:.1f}% dos steps |")
                 
                 conteudo.append("")
                 conteudo.append("> 💡 O modelo final salvo corresponde ao melhor checkpoint (menor eval_loss),")

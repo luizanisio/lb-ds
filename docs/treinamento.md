@@ -174,7 +174,7 @@ Todos os gráficos de treinamento se adaptam automaticamente à densidade dos da
 - **Modo denso (> 150 pontos):** Remove marcadores de ponto individuais das séries, usa linhas mais finas (1.5px) e alpha reduzido, semelhante à visualização do TensorBoard/W&B.
 - **Escala log automática (gráfico de loss):** Quando o range dinâmico do loss é grande (max/min > 5×), ativa escala logarítmica no eixo Y, o que facilita a leitura de curvas com queda rápida seguida de platô.
 - **Raleamento de épocas:** Quando > 10 épocas, exibe labels apenas a cada N-ésima época (~8-10 visíveis), com as demais como linhas sutis sem texto.
-- **Melhor checkpoint global:** Marcado em todos os gráficos como "Melhor global" (laranja), baseado no menor eval_loss_global (ou eval_loss se não houver avaliação global).
+- **Menor eval loss do treino:** Linha laranja nos gráficos, no menor eval_loss_global (ou eval_loss, se não houver avaliação global). Em curriculum segmentado pode não ser o modelo salvo, que é o melhor checkpoint da última etapa, registrado em `RESUMO_TREINO.md`.
 
 ---
 
@@ -182,67 +182,54 @@ Todos os gráficos de treinamento se adaptam automaticamente à densidade dos da
 
 ### Contexto
 
-Quando o curriculum combina etapas `lora` e `full`, os pesos base do modelo são atualizados durante etapas `full`. Porém, `PeftModel.save_pretrained()` do PEFT salva **apenas os adaptadores LoRA**, descartando silenciosamente os pesos base treinados. Sem tratamento especial, transições `full→lora` perderiam todo o treinamento de pesos base.
+Quando o curriculum combina etapas `lora` e `full`, cada etapa parte dos pesos deixados pela anterior. `PeftModel.save_pretrained()` do PEFT grava **apenas os adaptadores LoRA**, mesmo depois de `merge_adapter()`. Por isso o merge é feito à parte, por `ModelLoader.salvar_lora_mesclado()`.
 
 ### Regras
 
-1. **Full sempre em 16 bits**: Etapas `full` forçam `nbits=16` automaticamente (pesos int4/int8 não suportam gradientes).
-2. **Merge ao recarregar ou finalizar**: Em pipelines mistos (`lora` + `full`), o modelo é SEMPRE salvo como **full auto-contido** ao final do treinamento (`_save_model()`). Além disso, durante as transições de etapa que exigem recarregamento (ex: muda a quantização de `nbits=4` para `nbits=16` ou a atenção), o sistema faz o merge (`merge_adapter()`) e salva o modelo full no disco antes de limpar a memória.
-3. **Remoção de adapters**: Após qualquer merge+save para a pasta de saída, os arquivos de adaptadores (`adapter_config.json`, `adapter_model.safetensors`, etc.) são excluídos do diretório final para não gerar conflito no carregamento e garantir que o modelo foi efetivado como *full*.
-4. **Modelo full local como base no resume**: Ao retomar treinamento, se existir modelo full local na pasta de saída, o sistema usa o modelo local como base (não o HuggingFace), preservando os pesos da etapa anterior. Os checkpoints do HF Trainer (`chkpt/`) guardam o estado do otimizador e pesos intermediários.
+1. **Full sempre em 16 bits**: etapas `full` forçam `nbits=16` (pesos int4/int8 não suportam gradientes).
+2. **Merge no fim de cada sequência LoRA**: em pipelines mistos, quando a próxima etapa é `full` ou o treino terminou, o LoRA é somado aos pesos base e a saída fica com o modelo completo, sem adaptadores.
+3. **Merge em 16 bits**: o delta de cada camada é somado aos pesos base lidos do disco em 16 bits, também quando a etapa LoRA rodou em 4 bits. O modelo em memória não é alterado e não há requantização. O resultado é gravado na precisão do modelo base (bf16), e cada peso é arredondado: a parte do delta menor que meio passo dessa precisão não fica nos pesos. Medido com o adaptador de um treino LoRA do Qwen2.5-7B (r=16, 4 épocas, LR 2e-5): o delta gravado tem cosseno 0,987 com o exato e erro relativo de 16%, e 31% dos pesos das camadas com LoRA não mudam. Um LoRA com menos treino tem deltas menores e perde proporcionalmente mais.
+4. **Conferência antes de gravar**: os arquivos da saída só são trocados se o LoRA foi aplicado em todas as camadas treinadas. Se não, o treino para com erro e a saída fica como estava. O merge precisa de espaço em disco para mais uma cópia do modelo. Se o processo for interrompido durante a troca dos arquivos, `lora_mesclado.json` fica com `"concluido": false` e a execução seguinte para com erro, porque os pesos e o adaptador da saída podem não corresponder.
+5. **Entre etapas LoRA seguidas**: o mesmo adaptador continua treinando. A saída fica com o adaptador e, se houve etapa `full` antes, com os pesos completos dela, que são a base do adaptador.
+6. **Retomada**: `lora_mesclado.json` registra até que checkpoint o LoRA já está nos pesos salvos. Esses checkpoints não são retomados, porque o adaptador seria aplicado em dobro. Ao aumentar as épocas de um pipeline misto já concluído que termina em LoRA, a última etapa roda de novo, inteira, com um LoRA novo sobre o modelo salvo.
 
-### Fluxo Visual (Exemplo: LoRA int4 → Full 16 bits → LoRA int4)
+### Exemplo: LoRA 4 bits → Full 16 bits → LoRA 4 bits
 
-```
-Pipeline: lora (4-bit) → full (16-bit) → lora (4-bit)
-
-lora (etapa 1, 4-bit)
-  │
-  └─ Fim da etapa: Transição para 16-bit exige recarregamento da memória
-     Ação: MERGE LoRA→base + save full (~3GB) + remove adapter files da saída
-     Disco (saída): model.safetensors (modelo completo com pesos atualizados)
-
-full (etapa 2, 16-bit)
-  │
-  └─ Fim da etapa: Transição para 4-bit exige recarregamento da memória
-     Ação: MERGE LoRA→base (se houver LoRA ativo) + save full + remove adapter files
-     Disco (saída): model.safetensors (pesos atualizados com o treino full)
-
-lora (etapa 3, 4-bit)
-  │
-  └─ Fim do pipeline: Chamada final ao _save_model()
-     Ação: MERGE LoRA→base (pois é um pipeline misto) + save full + remove adapter files
-     Disco (saída final): model.safetensors (modelo pronto, auto-contido)
-```
-
-### Comportamento de Transição (em Memória)
-
-| Transição | Recarga? | Ação na Transição |
+| Fim da etapa | Ação | Pasta de saída |
 |---|---|---|
-| lora→lora | Não (se nbits e attn iguais) | Mantém modelo na VRAM, apenas reconfigura `requires_grad` (se o target_modules não mudar) |
-| full→full | Não (se attn igual) | Mantém modelo na VRAM, apenas reconfigura `requires_grad` |
-| lora→full | Sim (se nbits muda de 4 para 16) | Merge + salva full na saída antes de descartar; recarrega em 16-bit e libera base |
-| full→lora | Sim (se nbits muda de 16 para 4) | Salva full na saída antes de descartar; recarrega em 4-bit e reaplica LoRA (fresco) |
+| 1. `lora` | Soma o LoRA ao modelo base original | Modelo completo (base + LoRA 1) |
+| 2. `full` | Salva o modelo completo | Modelo completo (etapa 2) |
+| 3. `lora` | Soma o LoRA ao modelo da etapa 2 | Modelo completo (etapa 2 + LoRA 3) |
 
-**Nota sobre LoRA fresco:** Quando ocorre uma transição que recarrega o modelo (ou quando entra num LoRA após um Full sem recarregar), os adaptadores LoRA são inicializados do zero. Isso é o comportamento correto do curriculum — a cada etapa `lora` inicia-se uma nova fase sobre os pesos base já consolidados. No caso de *resume* via checkpoint no meio da etapa, os pesos do adaptador são restaurados a partir do checkpoint respectivo (`chkpt/`).
+### Transições em memória
 
-### ⚠️ Erro de Requantização no Merge com `nbits: 4`
+| Transição | Recarga? | Ação |
+|---|---|---|
+| lora→lora | Não | Mantém o modelo e o adaptador, que continua treinando |
+| full→full | Não (se a atenção for a mesma) | Mantém o modelo e reconfigura `requires_grad` |
+| lora→full | Sim, sempre | Recarrega em 16 bits o modelo já mesclado, sem adaptadores |
+| full→lora | Sim, se `nbits` ou a atenção mudam | Recarrega o modelo salvo pela etapa full e aplica um LoRA novo |
 
-Quando a etapa LoRA anterior rodou em 4 bits, `merge_adapter()` opera sobre camadas bitsandbytes: o PEFT **dequantiza, soma o delta e requantiza** cada camada. Isso injeta erro de quantização nos pesos salvos — e é a origem do degrau de loss que **não retorna ao patamar anterior** nas transições LoRA→FF.
+**LoRA novo:** a primeira etapa LoRA depois de uma `full` começa com adaptadores do zero, sobre os pesos já consolidados. Na retomada no meio da etapa, os adaptadores vêm do checkpoint (`chkpt/`).
 
-O sistema não corrige isso automaticamente (alterar o fluxo de merge seria invasivo), mas **emite um warning explícito no log** sempre que o merge acontece com `nbits_memoria == 4`, para que o fenômeno fique registrado nos artefatos do experimento:
+**Fronteiras com `nbits: 4`:** as etapas LoRA treinam e avaliam sobre a base quantizada em 4 bits; o merge e as etapas `full` usam os pesos em 16 bits. O LoRA é somado a pesos ligeiramente diferentes daqueles sobre os quais treinou, e o eval das etapas LoRA não mede o modelo mesclado. Com `nbits: 16` nas etapas LoRA essa diferença não existe.
 
-```
-⚠️  Merge LoRA→base com modelo em 4 bits: o merge dequantiza e REQUANTIZA cada camada,
-    introduzindo erro de quantização nos pesos salvos (fonte do degrau de loss na
-    transição de regime). Para eliminar o efeito, rode as etapas LoRA com nbits: 16.
-```
+- Em LoRA→Full, o primeiro eval da etapa `full` mede o modelo mesclado e deve ficar perto do último eval da etapa LoRA. Um valor no patamar do modelo base indica que o LoRA não se transferiu para a base em 16 bits.
+- Em pipelines que terminam em LoRA, o modelo mesclado é recarregado em 16 bits e avaliado depois da última etapa, na validação global (ou na da etapa, se não houver global). O valor fica em `metrics_summary.json` (`eval_loss_mesclado`), em `RESUMO_TREINO.md` e no log, ao lado do eval do modelo em memória. Não entra em `training_metrics.jsonl`: as curvas e o custo continuam sendo os do treino. Custa uma carga do modelo e um eval a mais; se falhar (por exemplo, por falta de memória), o treino termina com um aviso.
 
-**Como eliminar:** rodar as etapas LoRA com `nbits: 16`. O custo é VRAM (sem NF4), o benefício é remover por construção uma variável confundidora dos contrastes experimentais. Protocolos que comparam regimes de treinamento devem preferir 16 bits; protocolos focados em custo de inferência podem manter 4 bits e citar este warning como limitação conhecida.
+### ⚠️ Versões até a 0.2.1
+
+O LoRA **não era incorporado** ao modelo salvo em pipelines mistos, apesar da mensagem `MERGE+SAVE` no log:
+
+- **LoRA → Full:** a etapa `full` partia do modelo anterior ao LoRA (o modelo base, se não houve `full` antes).
+- **Full → LoRA:** o modelo salvo era o da última etapa `full`, sem as etapas LoRA seguintes.
+
+Pipelines só com LoRA ou só com Full não são afetados. Em Full → LoRA, o modelo correto pode ser recuperado sem novo treino se houver o checkpoint do adaptador: basta somá-lo ao modelo salvo. Em LoRA → Full, as etapas a partir da primeira `full` precisam ser treinadas de novo.
 
 ### Arquivos Chave
 
-- `trainer.py` → `_save_model()` (merge incondicional para mistos), `_load_model()` (uso do full local), `_aplicar_etapa_curriculum()` (merge preventivo antes de descarte da memória).
+- `model_loader.py` → `ModelLoader.salvar_lora_mesclado()` (merge em 16 bits e conferência).
+- `trainer.py` → `_save_model()` (quando mesclar), `_load_model()` (de onde partem os pesos), `_aplicar_etapa_curriculum()` (recarga entre etapas), `_find_latest_checkpoint()` (retomada), `_avaliar_modelo_mesclado()` (eval do modelo salvo).
 - `actions.py` → `_detectar_tipo_modelo_saida()` (identifica se a saída é Lora puro ou Full auto-contido).
 
 ---
@@ -251,7 +238,7 @@ O sistema não corrige isso automaticamente (alterar o fluxo de merge seria inva
 
 ### Contexto e motivação
 
-O parâmetro por etapa `unfreeze_layers_from` permite que a **capacidade do modelo cresça ao longo do curriculum** sem trocar de técnica. É uma alternativa ao escalonamento LoRA→Full que evita três variáveis confundidoras de uma vez: **sem merge de adaptadores, sem requantização, sem troca de espaço de busca**.
+O parâmetro por etapa `unfreeze_layers_from` permite que a **capacidade do modelo cresça ao longo do curriculum** sem trocar de técnica. É uma alternativa ao escalonamento LoRA→Full que evita três variáveis confundidoras de uma vez: **sem merge de adaptadores, sem mudança de quantização, sem troca de espaço de busca**.
 
 A propriedade central é que as transições são ***function-preserving***: na fronteira entre etapas, **nenhum peso muda** — apenas mais blocos passam a ter `requires_grad = True`. O modelo que termina a etapa N é bit-a-bit o mesmo que começa a etapa N+1. Isso não acontece nas transições LoRA→FF, onde o merge altera os pesos.
 

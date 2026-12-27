@@ -74,6 +74,9 @@ def _encontrar_melhor_eval_global(
     eval_global_data está disponível, usa-o como fonte de verdade para
     identificar o melhor modelo global (avaliação no dataset combinado).
     
+    É o mínimo da curva, não necessariamente o modelo salvo: no curriculum segmentado,
+    o salvo é o melhor checkpoint da última etapa.
+    
     Args:
         eval_data: Lista de dicts com {step, eval_loss, ...}
         eval_global_data: Lista de dicts com {step, eval_loss_global, ...} (opcional)
@@ -657,7 +660,7 @@ class GraficoTreinamento:
                 except ValueError:
                     continue
             
-            # Marcador do melhor checkpoint (menor eval_loss global)
+            # Marcador do menor eval_loss do treino (pode não ser o modelo salvo)
             _melhor = _encontrar_melhor_eval_global(eval_data, eval_global_data)
             if _melhor:
                     marcadores_verticais.append({
@@ -666,7 +669,7 @@ class GraficoTreinamento:
                         'estilo': '--',
                         'alpha': 0.85,
                         'largura': 2,
-                        'label': f'Melhor global ({_melhor["eval_loss"]:.4f})',
+                        'label': f'Menor eval loss do treino ({_melhor["eval_loss"]:.4f})',
                     })
             
             # --- Info text ---
@@ -1235,7 +1238,7 @@ class GraficoHardware:
                         m['label'] = ''
                         m['alpha'] = 0.3
             
-            # Marcador do melhor checkpoint (menor eval_loss global)
+            # Marcador do menor eval_loss do treino (pode não ser o modelo salvo)
             marcadores_verticais = []
             _melhor = _encontrar_melhor_eval_global(eval_data, eval_global_data)
             if _melhor:
@@ -1245,7 +1248,7 @@ class GraficoHardware:
                         'estilo': '--',
                         'alpha': 0.85,
                         'largura': 2,
-                        'label': f'Melhor global ({_melhor["eval_loss"]:.4f})',
+                        'label': f'Menor eval loss do treino ({_melhor["eval_loss"]:.4f})',
                     })
             
             # Calcula limites do eixo x para incluir etapas
@@ -1440,12 +1443,12 @@ class GraficoEficiencia:
                     ax1.text(x_pos, y_pos, label,
                              rotation=90, va=va, ha=ha, fontsize=9, color=cor)
             
-            # --- Marcador do melhor checkpoint (menor eval_loss global) ---
+            # --- Marcador do menor eval_loss do treino (pode não ser o modelo salvo) ---
             _melhor = _encontrar_melhor_eval_global(eval_data, eval_global_data)
             if _melhor:
                     ax1.axvline(x=_melhor['step'], color='darkorange', linestyle='--',
                                 alpha=0.85, linewidth=2,
-                                label=f'Melhor global ({_melhor["eval_loss"]:.4f})')
+                                label=f'Menor eval loss do treino ({_melhor["eval_loss"]:.4f})')
             
             # --- Limites do eixo x ---
             if all_steps:
@@ -1785,10 +1788,10 @@ class GraficoEficiencia:
                                      f" {et['alias']}", rotation=90, va='bottom',
                                      fontsize=9, color='#7C3AED')
             
-            # --- Marcador do melhor checkpoint ---
+            # --- Marcador do menor eval_loss do treino (pode não ser o modelo salvo) ---
             _melhor = _encontrar_melhor_eval_global(eval_data, eval_global_data)
             if _melhor:
-                _best_label = f'Melhor global ({_melhor["eval_loss"]:.4f})'
+                _best_label = f'Menor eval loss do treino ({_melhor["eval_loss"]:.4f})'
                 best_tok = None
                 for p in pontos:
                     if p["step"] >= _melhor['step'] and p.get("tokens_acumulados", 0) > 0:

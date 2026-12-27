@@ -333,3 +333,67 @@ def test_template_ollama():
     nome, template = detectar_template_ollama("Qwen2.5-0.5B-Instruct")
     assert nome and "{{" in template
     assert detectar_template_ollama("modelo-desconhecido-xyz") == (None, None)
+
+
+# ---------------------------------------------------------------------------
+# posição do melhor checkpoint: steps e épocas do treino inteiro, não só da última etapa
+# ---------------------------------------------------------------------------
+
+# Última de 4 etapas: 1724 steps e 6 épocas antes dela
+ETAPA_FINAL = {"global_step": 1722, "epoch": 2.0, "step_offset": 1724, "epoch_offset": 6,
+               "best_checkpoint": "checkpoint-03444", "best_checkpoint_step": 3444, "best_eval_loss": 0.17}
+ETAPA_UNICA = {"global_step": 3444, "epoch": 4.0, "step_offset": 0, "epoch_offset": 0.0,
+               "best_checkpoint": "checkpoint-03096", "best_checkpoint_step": 3096, "best_eval_loss": 0.16}
+
+
+@pytest.mark.parametrize("stats, pct, epoca, steps, epocas", [
+    (ETAPA_FINAL, 99.9, 8.0, "3446 (1722 nesta etapa)", "8.0 (2.0 nesta etapa)"),
+    ({**ETAPA_FINAL, "best_checkpoint_step": 2585}, 75.0, 7.0, "3446 (1722 nesta etapa)", "8.0 (2.0 nesta etapa)"),
+    (ETAPA_UNICA, 89.9, 3.6, "3444", "4.0"),
+    # Modo fundido: um único trainer.train(), sem offsets
+    ({k: v for k, v in ETAPA_UNICA.items() if "offset" not in k}, 89.9, 3.6, "3444", "4.0"),
+])
+def test_posicao_no_treino(stats, pct, epoca, steps, epocas):
+    from lbds.treinamento.report import posicao_no_treino
+    p = posicao_no_treino(stats)
+    assert (round(p["pct_best"], 1), p["epoca_best"], p["steps"], p["epocas"]) == (pct, epoca, steps, epocas)
+
+
+def test_posicao_no_treino_sem_melhor_checkpoint():
+    from lbds.treinamento.report import posicao_no_treino
+    p = posicao_no_treino({**ETAPA_FINAL, "best_checkpoint_step": None})
+    assert p["steps_total"] == 3446 and p["pct_best"] is None and p["epoca_best"] is None
+    assert posicao_no_treino({})["epocas"] == "?"
+
+
+def test_relatorio_do_treino_usa_os_totais_do_treino(experimento):
+    from lbds.treinamento.config import YamlTreinamento
+    from lbds.treinamento.report import GeradorRelatorio
+    gerador = GeradorRelatorio(YamlTreinamento(str(experimento)))
+    os.makedirs(gerador.report_dir, exist_ok=True)
+    gerador.gerar_relatorio(train_stats=ETAPA_FINAL)
+    texto = Path(gerador.report_file).read_text(encoding="utf-8")
+    assert "| Épocas Concluídas | 8.0 (2.0 nesta etapa) |" in texto
+    assert "| Steps Totais | 3446 (1722 nesta etapa) |" in texto
+    assert "| Posição no treinamento | 99.9% dos steps |" in texto
+
+
+def test_resumo_do_treino_usa_os_totais_do_treino(experimento, tmp_path):
+    for pacote in ("torch", "trl", "peft"):
+        pytest.importorskip(pacote)  # trainer.py exige o stack de treino
+    from lbds.treinamento.config import YamlTreinamento
+    from lbds.treinamento.trainer import LLMsTrainer
+    treino = SimpleNamespace(_yaml_config=YamlTreinamento(str(experimento)))
+
+    def resumo(stats, is_best):
+        LLMsTrainer._gerar_resumo_treino(treino, str(tmp_path), stats, is_best)
+        return (tmp_path / "RESUMO_TREINO.md").read_text(encoding="utf-8")
+
+    texto = resumo(ETAPA_FINAL, True)
+    assert "| Step do best | 3444 de 3446 (99.9% do treino) |" in texto
+    assert "| Época aprox. do best | ~8.0 |" in texto
+    assert "| Épocas | 8.0 (2.0 nesta etapa) |" in texto
+    assert "| Steps totais | 3446 (1722 nesta etapa) |" in texto
+    texto = resumo(ETAPA_UNICA, True)
+    assert "| Step do best | 3096 de 3444 (89.9% do treino) |" in texto and "nesta etapa" not in texto
+    assert "| Step final | 3446 |" in resumo({**ETAPA_FINAL, "best_checkpoint": None}, False)

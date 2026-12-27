@@ -11,7 +11,9 @@ Classes:
     - QuantizationConfig: Configuração de quantização (4-bit, 8-bit)
 """
 
+import json
 import os
+import shutil
 import torch
 from typing import Optional, Tuple, Dict, Any
 from dataclasses import dataclass
@@ -35,6 +37,9 @@ from lbds.treinamento.logging import get_logger
 from lbds.core.print_utils import print_cores
 
 logger = get_logger(__name__)
+
+# Gravado junto do modelo quando os pesos salvos já incluem o LoRA treinado
+ARQ_LORA_MESCLADO = "lora_mesclado.json"
 
 # --- Disponibilidade de componentes opcionais de otimização de memória ---
 try:
@@ -441,6 +446,128 @@ class ModelLoader:
         return os.path.exists(adapter_config) and (
             os.path.exists(adapter_model) or os.path.exists(adapter_model_bin)
         )
+
+    @staticmethod
+    def salvar_lora_mesclado(
+        model: PeftModel,
+        base: str,
+        output_dir: str,
+        tokenizer: Optional[PreTrainedTokenizer] = None,
+        info: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        """Grava em ``output_dir`` o modelo completo: pesos de ``base`` + LoRA de ``model``.
+
+        ``PeftModel.save_pretrained()`` grava só o adaptador, mesmo depois de
+        ``merge_adapter()``. Aqui o delta de cada camada, calculado pelo próprio PEFT, é somado
+        aos pesos de ``base`` lidos do disco. O modelo em memória não muda, e não há
+        requantização quando ele está em 4 bits. O resultado é gravado na precisão de ``base``
+        (bf16 nos modelos usuais): cada peso é arredondado, e a parte do delta menor que meio
+        passo dessa precisão não fica registrada.
+
+        Um arquivo de pesos é processado por vez, numa pasta temporária; os arquivos de
+        ``output_dir`` só são trocados se todas as camadas LoRA foram aplicadas. Requer espaço
+        livre para mais uma cópia do modelo.
+
+        ``lora_mesclado.json`` é gravado em ``output_dir`` com ``"concluido": false`` antes da
+        troca dos arquivos e com ``true`` depois. Se o processo for interrompido durante a troca,
+        o registro fica com ``false`` e indica que a pasta não deve ser usada.
+
+        Args:
+            model: modelo com o LoRA treinado
+            base: pasta (ou id do HF Hub) dos pesos sobre os quais o LoRA foi treinado; pode
+                ser o próprio ``output_dir``
+            output_dir: pasta do modelo salvo
+            tokenizer: salvo junto, se informado
+            info: campos adicionais para ``lora_mesclado.json``
+
+        Returns:
+            Número de camadas em que o LoRA foi aplicado
+
+        Raises:
+            RuntimeError: se o merge não puder ser completo; ``output_dir`` não é alterado
+        """
+        def gravar_registro(registro):
+            arquivo = os.path.join(output_dir, ARQ_LORA_MESCLADO)
+            with open(arquivo + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(registro, f, indent=2, ensure_ascii=False)
+            os.replace(arquivo + ".tmp", arquivo)
+
+        from peft.tuners.tuners_utils import BaseTunerLayer
+        from safetensors import safe_open
+        from safetensors.torch import save_file
+
+        adapter = model.active_adapter
+        if getattr(model.peft_config[adapter], "modules_to_save", None):
+            raise RuntimeError("Merge do LoRA não suporta modules_to_save")
+        prefixo = "base_model.model."
+        camadas = {nome.removeprefix(prefixo) + ".weight": modulo
+                   for nome, modulo in model.named_modules()
+                   if isinstance(modulo, BaseTunerLayer) and adapter in getattr(modulo, "lora_A", {})}
+
+        if not os.path.isdir(base):
+            from huggingface_hub import snapshot_download
+            base = snapshot_download(base, allow_patterns=["*.safetensors", "*.json"])
+        arq_indice = os.path.join(base, "model.safetensors.index.json")
+        if os.path.isfile(arq_indice):
+            with open(arq_indice, encoding="utf-8") as f:
+                arquivos = sorted(set(json.load(f)["weight_map"].values()))
+        else:
+            arquivos = ["model.safetensors"]
+        faltam = [a for a in arquivos if not os.path.isfile(os.path.join(base, a))]
+        if faltam:
+            raise RuntimeError(f"Merge do LoRA: pesos base não encontrados em {base}: {faltam}")
+
+        os.makedirs(output_dir, exist_ok=True)
+        tmp = os.path.join(output_dir, "_merge_tmp")
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        try:
+            pendentes = set(camadas)
+            for arquivo in arquivos:
+                tensores = {}
+                with safe_open(os.path.join(base, arquivo), framework="pt", device="cpu") as f:
+                    for nome in f.keys():
+                        peso = f.get_tensor(nome)
+                        if nome in camadas:
+                            with torch.no_grad():
+                                delta = camadas[nome].get_delta_weight(adapter).to("cpu", torch.float32)
+                            if delta.shape != peso.shape:
+                                raise RuntimeError(f"Merge do LoRA: formato incompatível em {nome}: "
+                                                   f"base {tuple(peso.shape)}, LoRA {tuple(delta.shape)}")
+                            peso = (peso.to(torch.float32) + delta).to(peso.dtype).contiguous()
+                            if not torch.isfinite(peso).all():
+                                raise RuntimeError(f"Merge do LoRA: valores NaN/Inf em {nome}")
+                            pendentes.discard(nome)
+                        tensores[nome] = peso
+                save_file(tensores, os.path.join(tmp, arquivo), metadata={"format": "pt"})
+                del tensores
+            if pendentes or not camadas:
+                raise RuntimeError(f"Merge do LoRA incompleto: {len(pendentes)} de {len(camadas)} camadas "
+                                   f"não encontradas em {base} (ex.: {sorted(pendentes)[:3]})")
+
+            for arq in ("config.json", "generation_config.json", "model.safetensors.index.json"):
+                if os.path.isfile(os.path.join(base, arq)):
+                    shutil.copyfile(os.path.join(base, arq), os.path.join(tmp, arq))
+            # Daqui até o registro final, a pasta de saída está em transição
+            registro = {"camadas": len(camadas), "base": base, **(info or {}), "concluido": False}
+            gravar_registro(registro)
+            novos = os.listdir(tmp)
+            for arq in novos:
+                os.replace(os.path.join(tmp, arq), os.path.join(output_dir, arq))
+            # O adaptador sai: com os pesos novos, seria aplicado em dobro ao carregar
+            for arq in os.listdir(output_dir):
+                if arq not in novos and (
+                        arq.endswith(".safetensors") or arq in ("adapter_config.json", "model.safetensors.index.json")
+                        or arq.startswith(("adapter_model", "pytorch_model"))):
+                    os.remove(os.path.join(output_dir, arq))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+        if tokenizer is not None:
+            tokenizer.save_pretrained(output_dir)
+        registro["concluido"] = True
+        gravar_registro(registro)
+        return len(camadas)
 
     @staticmethod
     def save_merged_model(

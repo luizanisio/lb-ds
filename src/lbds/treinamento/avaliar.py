@@ -225,18 +225,21 @@ def _identificar_melhor_checkpoint(
 def _relatorio_melhor_checkpoint(
     best_info: Dict[str, Any],
     train_data: list,
+    segmentado: bool = False,
 ) -> List[str]:
-    """Gera linhas markdown com a seção do melhor checkpoint para o relatório.
+    """Gera linhas markdown com a seção do menor eval_loss do treino para o relatório.
     
     Args:
         best_info: Dict retornado por _identificar_melhor_checkpoint()
         train_data: Dados de treino (para calcular posição percentual)
+        segmentado: True em curriculum com várias etapas treinadas em sequência, em que o
+            modelo salvo é o melhor da última etapa; acrescenta uma nota com essa diferença
         
     Returns:
         Lista de linhas markdown.
     """
     linhas = []
-    _titulo = "Melhor Checkpoint (menor eval_loss global)" if best_info.get("fonte") == "eval_global" else "Melhor Checkpoint (menor eval_loss)"
+    _titulo = "Menor eval_loss global do treino" if best_info.get("fonte") == "eval_global" else "Menor eval_loss do treino"
     linhas.append(f"\n### \U0001f3c6 {_titulo}\n")
     linhas.append("| Indicador | Valor |")
     linhas.append("|-----------|-------|")
@@ -259,6 +262,11 @@ def _relatorio_melhor_checkpoint(
         if total_steps > 0:
             pct = best_info["step"] / total_steps * 100
             linhas.append(f"| Posição no treinamento | {pct:.1f}% (step {best_info['step']}/{total_steps}) |")
+    
+    if segmentado:
+        linhas.append("")
+        linhas.append("> O modelo salvo é o melhor checkpoint da **última etapa** e pode não ser o deste ponto. "
+                      "O checkpoint salvo está em `RESUMO_TREINO.md`, na pasta do modelo.")
     
     linhas.append("")
     return linhas
@@ -342,9 +350,12 @@ def gerar_graficos_estatisticos(yaml_config, silencioso: bool = False,
             nomes = [et["alias"] for et in etapas_curriculum]
             stats_report.append(f"**Etapas do curriculum:** {' → '.join(nomes)}\n")
 
-        # Seção do melhor checkpoint no relatório
+        # Seção do menor eval_loss do treino no relatório
         if best_info:
-            stats_report.extend(_relatorio_melhor_checkpoint(best_info, train_data))
+            # No modo fundido as "etapas" são virtuais: o modelo salvo é o melhor do run inteiro
+            fusao = yaml_config.curriculum_config.fusao
+            segmentado = len(etapas_curriculum) > 1 and not (fusao and fusao.ativo)
+            stats_report.extend(_relatorio_melhor_checkpoint(best_info, train_data, segmentado=segmentado))
 
         stats_report.append("\n### Evolução do Loss\n")
         tabela_loss = GraficoTreinamento.tabela_loss_markdown(train_data, eval_data, eval_global_data=eval_global_data)

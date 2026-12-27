@@ -220,7 +220,11 @@ class CompararExtracoesGraficos:
             return
     
         def _adicionar_melhor_loss(series_dict):
-            """Adiciona marcador de diamante no melhor (menor) loss e renomeia legenda com o valor."""
+            """Adiciona marcador de diamante no menor loss da curva e renomeia legenda com o valor.
+
+            O menor loss do treino inteiro pode ser de um checkpoint diferente do modelo salvo
+            (ver _extrair_custo_modelo_salvo); a legenda avisa.
+            """
             series_final = {}
             for nome, config in series_dict.items():
                 x_vals = config['x']
@@ -244,6 +248,14 @@ class CompararExtracoesGraficos:
                     'estilo': 'None', 'marcador': 'D', 'tamanho_marcador': 10,
                     'alpha': 1.0, 'largura': 0
                 }
+            
+            # Só a entrada na legenda (NaN não é desenhado)
+            rotulo_menor = ('Lowest loss on the curve (may not be the saved model)' if lang == 'en'
+                            else 'Menor loss da curva (pode não ser o modelo salvo)')
+            series_final[rotulo_menor] = {
+                'x': [float('nan')], 'y': [float('nan')], 'cor': 'gray',
+                'estilo': 'None', 'marcador': 'D', 'tamanho_marcador': 10, 'largura': 0
+            }
             return series_final
     
         # Adiciona marcadores de melhor loss em todas as séries
@@ -257,35 +269,39 @@ class CompararExtracoesGraficos:
     
         print("\n📉 Gerando gráficos de métricas de treinamento...")
     
+        rotulo_tokens = 'Accumulated Tokens' if lang == 'en' else 'Tokens Acumulados'
+        rotulo_inst = 'Accumulated Instances' if lang == 'en' else 'Instâncias Acumuladas'
+        rotulo_global = 'Global Eval Loss' if lang == 'en' else 'Eval Loss Global'
+    
         if series_eval_loss_tokens:
             arquivo = os.path.join(pasta_graficos, 'treinamento_eval_loss_vs_tokens.png')
             UtilGraficos.gerar_grafico_linhas(series_eval_loss_tokens,
-                titulo="Eval Loss vs Tokens Acumulados",
-                ylabel="Eval Loss", xlabel="Tokens Acumulados",
+                titulo=f"Eval Loss vs {rotulo_tokens}",
+                ylabel="Eval Loss", xlabel=rotulo_tokens,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
     
         if series_eval_loss_global_tokens:
             arquivo = os.path.join(pasta_graficos, 'treinamento_eval_loss_global_vs_tokens.png')
             UtilGraficos.gerar_grafico_linhas(series_eval_loss_global_tokens,
-                titulo="Eval Loss Global vs Tokens Acumulados",
-                ylabel="Eval Loss Global", xlabel="Tokens Acumulados",
+                titulo=f"{rotulo_global} vs {rotulo_tokens}",
+                ylabel=rotulo_global, xlabel=rotulo_tokens,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
     
         if series_eval_loss_inst:
             arquivo = os.path.join(pasta_graficos, 'treinamento_eval_loss_vs_instancias.png')
             UtilGraficos.gerar_grafico_linhas(series_eval_loss_inst,
-                titulo="Eval Loss vs Instâncias Acumuladas",
-                ylabel="Eval Loss", xlabel="Instâncias Acumuladas",
+                titulo=f"Eval Loss vs {rotulo_inst}",
+                ylabel="Eval Loss", xlabel=rotulo_inst,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
     
         if series_eval_loss_global_inst:
             arquivo = os.path.join(pasta_graficos, 'treinamento_eval_loss_global_vs_instancias.png')
             UtilGraficos.gerar_grafico_linhas(series_eval_loss_global_inst,
-                titulo="Eval Loss Global vs Instâncias Acumuladas",
-                ylabel="Eval Loss Global", xlabel="Instâncias Acumuladas",
+                titulo=f"{rotulo_global} vs {rotulo_inst}",
+                ylabel=rotulo_global, xlabel=rotulo_inst,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
     
@@ -296,45 +312,65 @@ class CompararExtracoesGraficos:
         if series_train_loss_tokens:
             arquivo = os.path.join(pasta_graficos, 'treinamento_train_loss_vs_tokens.png')
             UtilGraficos.gerar_grafico_linhas(series_train_loss_tokens,
-                titulo="Train Loss vs Accumulated Tokens" if lang == 'en' else "Train Loss vs Tokens Acumulados",
-                ylabel="Train Loss", xlabel="Accumulated Tokens" if lang == 'en' else "Tokens Acumulados",
+                titulo=f"Train Loss vs {rotulo_tokens}",
+                ylabel="Train Loss", xlabel=rotulo_tokens,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
     
         if series_train_loss_inst:
             arquivo = os.path.join(pasta_graficos, 'treinamento_train_loss_vs_instancias.png')
             UtilGraficos.gerar_grafico_linhas(series_train_loss_inst,
-                titulo="Train Loss vs Accumulated Instances" if lang == 'en' else "Train Loss vs Instâncias Acumuladas",
-                ylabel="Train Loss", xlabel="Accumulated Instances" if lang == 'en' else "Instâncias Acumuladas",
+                titulo=f"Train Loss vs {rotulo_inst}",
+                ylabel="Train Loss", xlabel=rotulo_inst,
                 arquivo_saida=arquivo)
             print(f"   ✓ Gráfico salvo: {os.path.basename(arquivo)}")
 
     @staticmethod
-    def _extrair_custo_melhor_modelo(arquivo_metricas):
+    def _ler_metrics_summary(arquivo_metricas):
+        """Lê o ``metrics_summary.json`` do treino, gravado na pasta do modelo (a mesma do
+        ``training_metrics.jsonl`` ou a que contém a subpasta ``treinamento``)."""
+        pasta = os.path.dirname(os.path.abspath(arquivo_metricas))
+        for candidata in (pasta, os.path.dirname(pasta)):
+            arquivo = os.path.join(candidata, 'metrics_summary.json')
+            if os.path.isfile(arquivo):
+                try:
+                    with open(arquivo, 'r', encoding='utf-8') as f:
+                        resumo = json.load(f)
+                    return resumo if isinstance(resumo, dict) else {}
+                except Exception as e:
+                    print(f"   ⚠️ Erro ao ler {arquivo}: {e}")
+                    return {}
+        return {}
+
+    @staticmethod
+    def _extrair_custo_modelo_salvo(arquivo_metricas):
         """
-        Lê training_metrics.jsonl e retorna o custo (tokens, instâncias) e o eval_loss
-        no ponto de MENOR eval_loss_global do treino inteiro (ou eval_loss como fallback).
+        Retorna o custo (tokens e instâncias acumulados) até o checkpoint do modelo SALVO,
+        que é o modelo avaliado, e o eval_loss nesse ponto.
 
-        Prioridade: eval_loss_global > eval_loss. O fallback só é usado quando o
-        treino não possui avaliação global (ex.: etapa única, sem curriculum).
+        Cada etapa do curriculum termina com o checkpoint de menor eval_loss DA PRÓPRIA
+        ETAPA (``load_best_model_at_end``) e atualiza o modelo salvo pela anterior. O modelo
+        salvo é, portanto, o melhor da ÚLTIMA etapa, que pode não ser o de menor eval_loss
+        do treino inteiro (comum em transições LoRA→FF): o checkpoint anterior, de loss
+        menor, não é o avaliado, e o custo até ele não corresponde ao score do gráfico.
 
-        IMPORTANTE — por que o mínimo é recalculado aqui em vez de usar os flags:
-        os campos ``is_best_eval_global`` / ``is_best_eval`` gravados no JSONL são
-        recordes **por etapa** — o callback que os escreve é recriado a cada etapa do
-        curriculum e reinicia seu melhor valor. Em pipelines onde a última etapa não
-        supera uma anterior (comum em transições LoRA→FF), a última linha marcada é
-        PIOR que o mínimo real. Confiar no flag deslocava tanto o eval_loss quanto o
-        custo (eixo X do scatter) para o fim do treino, subestimando a eficiência
-        justamente dos protocolos multi-etapa.
+        O step do checkpoint vem de ``best_checkpoint_step`` (metrics_summary.json, gravado
+        junto com o modelo), que decide também os empates no arredondamento do JSONL. Ele é
+        procurado em todas as etapas: se o treino foi interrompido na última, o modelo em
+        disco ainda é o da anterior. Sem ele, usa-se o menor eval_loss da última etapa ou,
+        se ela não teve validação, o último step, que é o modelo salvo nesse caso. No modo
+        fundido há uma única etapa: o mínimo é o do run.
 
-        Esta função busca o mínimo diretamente, ficando imune à semântica do flag —
-        e alinhada com os gráficos de linha, que já usavam min() sobre a série.
+        O eval_loss retornado é o global (validação de todas as etapas) no step do
+        checkpoint, comparável entre modelos; sem avaliação global, é o eval_loss da etapa.
 
         Returns:
-            dict: {'tokens': int, 'instancias': int, 'eval_loss': float} ou None se não encontrado
+            dict: {'tokens': int, 'instancias': int, 'eval_loss': float}, com eval_loss None
+            se o modelo salvo não foi avaliado; ou None se o treino não teve avaliação
         """
-        best_global = None
-        best_local = None
+        avaliacoes = []       # eval_loss da etapa, na ordem do treino
+        loss_global = {}      # step_global -> eval_loss_global (primeiro registro do step)
+        ultimo = None         # último step registrado na última etapa, com ou sem avaliação
         last_tokens = 0
         last_inst = 0
 
@@ -345,43 +381,54 @@ class CompararExtracoesGraficos:
                         continue
                     try:
                         obj = json.loads(line)
-                        # Atualiza tokens/instâncias acumulados (último valor visto vale
-                        # para as linhas seguintes, que nem sempre repetem os contadores)
-                        if obj.get('tokens_acumulados'):
-                            last_tokens = obj['tokens_acumulados']
-                        if obj.get('instancias_acumuladas'):
-                            last_inst = obj['instancias_acumuladas']
+                    except ValueError:
+                        continue
+                    # Último valor visto vale para as linhas seguintes, que nem sempre
+                    # repetem os contadores
+                    last_tokens = obj.get('tokens_acumulados') or last_tokens
+                    last_inst = obj.get('instancias_acumuladas') or last_inst
 
-                        # Mínimo da série global (fonte de verdade quando existe)
-                        loss_g = obj.get('eval_loss_global')
-                        if loss_g is not None and (best_global is None or loss_g < best_global['eval_loss']):
-                            best_global = {
-                                'tokens': last_tokens,
-                                'instancias': last_inst,
-                                'eval_loss': loss_g
-                            }
-
-                        # Mínimo da série por etapa (fallback para treinos sem eval global)
-                        loss_l = obj.get('eval_loss')
-                        if loss_l is not None and (best_local is None or loss_l < best_local['eval_loss']):
-                            best_local = {
-                                'tokens': last_tokens,
-                                'instancias': last_inst,
-                                'eval_loss': loss_l
-                            }
-                    except Exception:
-                        pass
+                    step = obj.get('step_global', obj.get('step'))
+                    if step is None:
+                        continue
+                    registro = {
+                        'step': step,
+                        'etapa': obj.get('etapa_index') or 0,
+                        'tokens': last_tokens,
+                        'instancias': last_inst,
+                        'eval_loss': obj.get('eval_loss'),
+                    }
+                    if ultimo is None or registro['etapa'] >= ultimo['etapa']:
+                        ultimo = registro
+                    if obj.get('eval_loss_global') is not None:
+                        loss_global.setdefault(step, obj['eval_loss_global'])
+                    if registro['eval_loss'] is not None:
+                        avaliacoes.append(registro)
         except Exception as e:
             print(f"   ⚠️ Erro ao ler métricas de treinamento: {e}")
             return None
 
-        return best_global if best_global is not None else best_local
+        if not avaliacoes:
+            return None
+
+        step_salvo = CompararExtracoesGraficos._ler_metrics_summary(arquivo_metricas).get('best_checkpoint_step')
+        salvo = next((a for a in avaliacoes if a['step'] == step_salvo), None)
+        if salvo is None:
+            candidatas = [a for a in avaliacoes if a['etapa'] == ultimo['etapa']]
+            # min() devolve o primeiro em caso de empate, como o Trainer
+            salvo = min(candidatas, key=lambda a: a['eval_loss']) if candidatas else ultimo
+
+        return {
+            'tokens': salvo['tokens'],
+            'instancias': salvo['instancias'],
+            'eval_loss': loss_global.get(salvo['step'], salvo['eval_loss']),
+        }
 
     @staticmethod
     def gerar_graficos_custo_eficiencia(config, base_dir_yaml, pasta_base_ativa, 
                                          dados_analise, pasta_saida, arquivo_excel=None, lang='pt'):
         """
-        Gera gráficos scatter de custo-eficiência: tokens/instâncias (até melhor eval loss) vs Score.
+        Gera gráficos scatter de custo-eficiência: tokens/instâncias (até o checkpoint do modelo salvo) vs Score.
         
         Para cada combinação campo × técnica × sufixo, gera 2 gráficos:
         - custo_tk_f1_<técnica>_<campo>.png (eixo X = tokens, Y = F1)
@@ -413,7 +460,7 @@ class CompararExtracoesGraficos:
         except Exception:
             paleta = sns.color_palette("tab10", len(dados_analise.rotulos))
         
-        # --- PASSO 1: Extrair custo de treinamento (tokens/inst até melhor eval loss) ---
+        # --- PASSO 1: Extrair custo de treinamento (tokens/inst até o checkpoint do modelo salvo) ---
         dados_custo = {}  # rotulo -> {tokens, instancias, eval_loss}
         dados_baseline = {}  # rotulo -> {alias, cor, idx}
         
@@ -447,7 +494,7 @@ class CompararExtracoesGraficos:
             if not os.path.isfile(arquivo_metricas):
                 continue
             
-            custo = CompararExtracoesGraficos._extrair_custo_melhor_modelo(arquivo_metricas)
+            custo = CompararExtracoesGraficos._extrair_custo_modelo_salvo(arquivo_metricas)
             if custo and custo['tokens'] > 0:
                 dados_custo[rotulo] = {
                     **custo,
@@ -807,6 +854,10 @@ class CompararExtracoesGraficos:
                         # Legenda
                         f.write(f"\n★ = {'Best eval loss' if lang == 'en' else 'Melhor eval loss'}\n")
                         f.write(f"▲ = {'Worst eval loss' if lang == 'en' else 'Pior eval loss'}\n")
+                        if lang == 'en':
+                            f.write("\nTokens, instances and eval loss at the checkpoint of the saved (evaluated) model.\n")
+                        else:
+                            f.write("\nTokens, instâncias e eval loss no checkpoint do modelo salvo (avaliado).\n")
                     
                     total_md += 1
                 except Exception as e:

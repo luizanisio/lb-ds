@@ -84,11 +84,11 @@ from datetime import datetime
 from copy import deepcopy
 
 # Carregamento de modelos (HF Transformers + PEFT, quantização bitsandbytes)
-from lbds.treinamento.model_loader import ModelLoader, QuantizationConfig
+from lbds.treinamento.model_loader import ARQ_LORA_MESCLADO, ModelLoader, QuantizationConfig
 
 # Import da nova classe de configuração YAML e Gerador de Relatório
 from lbds.treinamento.config import YamlTreinamento, calcular_rouge_l
-from lbds.treinamento.report import GeradorRelatorio
+from lbds.treinamento.report import GeradorRelatorio, posicao_no_treino
 from lbds.treinamento.chat_templates import TreinarChatTemplate, get_data_collator_for_completion_only
 from lbds import versao_completa
 from lbds.core.util import Util
@@ -1436,11 +1436,14 @@ class LLMsTrainer:
         max_seq_length = self._yaml_config.treinamento.max_seq_length
         lora_model_path = self._yaml_config.modelo.saida
         base_model_name = self._yaml_config.modelo.base
+        self._step_lora_mesclado()  # para com erro se um merge ficou pela metade na pasta de saída
 
         lora_ok = False
         full_ok = False
         model = None
         tokenizer = None
+        # Pesos (16 bits, em disco) do modelo em memória: base do merge de um LoRA treinado sobre ele
+        self._base_pesos = base_model_name
 
         # Detecta tipo de modelo na pasta de saída
         from lbds.treinamento.actions import _detectar_tipo_modelo_saida
@@ -1475,6 +1478,7 @@ class LLMsTrainer:
                     low_cpu_mem_usage=self._yaml_config.treinamento.low_cpu_mem_usage,
                 )
                 lora_ok = True
+                self._base_pesos = _base_para_carregar
             except Exception as e:
                 print_cores(f'<vermelho>❌ Erro ao carregar modelo LoRA treinado: {e}</vermelho>', color_auto=False)
                 traceback.print_exc()
@@ -1495,6 +1499,7 @@ class LLMsTrainer:
                     low_cpu_mem_usage=self._yaml_config.treinamento.low_cpu_mem_usage,
                 )
                 full_ok = True
+                self._base_pesos = lora_model_path
                 print_cores(f'<verde>✅ Modelo FULL carregado de: {lora_model_path}</verde>', color_auto=False)
             except Exception as e:
                 print_cores(f'<vermelho>❌ Erro ao carregar modelo FULL: {e}</vermelho>', color_auto=False)
@@ -2276,6 +2281,15 @@ class LLMsTrainer:
                 except (IndexError, ValueError):
                     continue
         
+        # Checkpoints até este step são de um LoRA que já está nos pesos salvos (carregados como
+        # base): retomar deles aplicaria o adaptador em dobro
+        step_mesclado = self._step_lora_mesclado()
+        incorporados = [c for c in checkpoints if c[0] <= step_mesclado]
+        checkpoints = [c for c in checkpoints if c[0] > step_mesclado]
+        if incorporados and not checkpoints:
+            logger.info(f"ℹ️  Checkpoints até o step {step_mesclado} já estão incorporados ao modelo salvo; "
+                        f"a etapa parte dele, sem retomar de checkpoint.")
+
         if not checkpoints:
             return None
             
@@ -2296,6 +2310,128 @@ class LLMsTrainer:
         else:
             print(f"⚠️  Checkpoint incompleto encontrado: {latest_path}")
             return None
+
+    # ------------------------- merge LoRA → modelo completo ---------------
+    def _step_lora_mesclado(self) -> int:
+        """Último step de checkpoint cujo LoRA já está nos pesos salvos (0 se não houve merge).
+
+        Raises:
+            RuntimeError: se um merge foi interrompido durante a troca dos arquivos da saída
+        """
+        arquivo = os.path.join(self._yaml_config.modelo.saida, ARQ_LORA_MESCLADO)
+        try:
+            with open(arquivo, encoding="utf-8") as f:
+                registro = json.load(f)
+        except OSError:
+            return 0
+        except ValueError:
+            registro = {"concluido": False}
+        if registro.get("concluido") is False:
+            raise RuntimeError(
+                f"Merge do LoRA interrompido durante a troca dos arquivos ({arquivo}): os pesos e o adaptador "
+                f"da pasta de saída podem não corresponder. Restaure a pasta de uma cópia ou refaça o treino "
+                f"com --reset.")
+        return int(registro.get("ultimo_checkpoint_step") or 0)
+
+    def _salvar_lora_mesclado(self) -> None:
+        """Grava o modelo completo (base + LoRA) na pasta de saída, uma vez por sequência LoRA."""
+        if getattr(self, "_lora_mesclado", False):
+            return  # pesos já gravados e sem treino desde então
+        out_dir = self._yaml_config.modelo.saida
+        logger.info(f"💾 MERGE+SAVE: somando o LoRA aos pesos base em 16 bits ({self._base_pesos})...")
+        chkpt_dir = os.path.join(out_dir, "chkpt")
+        steps = [int(m.group(1)) for d in (os.listdir(chkpt_dir) if os.path.isdir(chkpt_dir) else [])
+                 if (m := re.fullmatch(r"checkpoint-(\d+)", d))]
+        n_camadas = ModelLoader.salvar_lora_mesclado(
+            self.model, self._base_pesos, out_dir, self.tokenizer,
+            info={"ultimo_checkpoint_step": max(steps, default=0)})
+        self._lora_mesclado = True
+        print_cores(f"<verde>✅ 💾 MERGE+SAVE: modelo completo salvo com o LoRA em {n_camadas} camadas: {out_dir}</verde>",
+                    color_auto=False)
+
+    def _carregar_modelo_da_saida(self, alvo_nbits: int, tipo: str) -> None:
+        """Carrega em ``self.model`` o modelo persistido na pasta de saída, com ``alvo_nbits``.
+
+        O modelo anterior já deve ter sido liberado da memória.
+        """
+        # Sobrescreve YAML temporariamente para _load_model ler
+        _nbits_global_original = self._yaml_config.treinamento.nbits
+        self._yaml_config.treinamento.nbits = alvo_nbits
+        # O tipo da etapa seleciona a attn_implementation: precisa estar definido antes de _load_model
+        self._tipo_etapa_atual = tipo
+        try:
+            # Recarrega o modelo base / adaptadores persistidos na saída
+            self.model, self.tokenizer = self._load_model()
+        finally:
+            self._yaml_config.treinamento.nbits = _nbits_global_original
+
+        # Atualiza o template de chat com o tokenizer novo
+        self.chat_handler = TreinarChatTemplate(self.tokenizer, self._yaml_config.modelo.base)
+        self.tokenizer = self.chat_handler.tokenizer
+        self._nbits_atual = alvo_nbits
+
+    def _avaliar_modelo_mesclado(self, stats: dict) -> None:
+        """Mede o eval loss do modelo mesclado que ficou na pasta de saída.
+
+        O eval das etapas LoRA mede o modelo em memória, que com ``nbits: 4`` é a base quantizada
+        com o adaptador. O modelo gravado tem a base em 16 bits e os pesos arredondados para a
+        precisão do arquivo. Aqui ele é recarregado em 16 bits e avaliado pelo mesmo trainer, na
+        validação global (ou na da etapa, se não houver global).
+
+        O resultado vai para ``metrics_summary.json`` (``eval_loss_mesclado``) e
+        ``RESUMO_TREINO.md``. Nada é gravado em ``training_metrics.jsonl``: as curvas e o custo
+        continuam sendo os do treino. Uma falha aqui só gera aviso, porque o modelo já está salvo.
+        """
+        trainer = self.trainer
+        if not (stats and self.eval_ds and trainer is not None and self._lora_applied
+                and getattr(self, "_lora_mesclado", False)):
+            return
+        if self._global_eval_callback is not None and self.eval_ds_global is not None:
+            conjunto, dataset, referencia = "global", self._global_eval_callback._global_ds, stats.get("eval_loss_global")
+        else:
+            conjunto, dataset, referencia = "etapa", trainer.eval_dataset, stats.get("eval_loss")
+        out_dir = self._yaml_config.modelo.saida
+        is_best = bool(trainer.args.load_best_model_at_end
+                       and getattr(trainer.state, "best_model_checkpoint", None))
+        logger.info(f"📏 Avaliando o modelo mesclado salvo, recarregado em 16 bits (validação {conjunto})...")
+        try:
+            import gc
+            # Só os callbacks do transformers ficam (barra de progresso): os de métricas gravariam
+            # este eval nas curvas do treino
+            trainer.callback_handler.callbacks = [
+                c for c in trainer.callback_handler.callbacks if type(c).__module__.startswith("transformers.")]
+            # Sai o modelo do treino, entra o que foi gravado
+            trainer.model = trainer.model_wrapped = None
+            trainer.optimizer = trainer.lr_scheduler = None
+            trainer.accelerator.free_memory()
+            del self.model
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            self._carregar_modelo_da_saida(16, "full")
+            self._lora_applied = False
+            self._base_pesos = out_dir
+            trainer.model = trainer.model_wrapped = self.model
+            metricas = trainer.evaluate(eval_dataset=dataset, metric_key_prefix="eval_mesclado")
+            valor = metricas["eval_mesclado_loss"]
+        except Exception as e:
+            logger.warning(f"⚠️  Não foi possível avaliar o modelo mesclado: {e}")
+            return
+
+        stats["eval_loss_mesclado"] = valor
+        stats["eval_loss_mesclado_conjunto"] = conjunto
+        comparacao = ""
+        if referencia:
+            comparacao = (f" | em memória no fim do treino: {referencia:.4f} "
+                          f"(diferença {(valor - referencia) / referencia * 100:+.1f}%)")
+        logger.info(f"📏 Modelo mesclado (16 bits): eval_loss={valor:.4f}{comparacao}")
+        self._historico.registrar_evento(
+            "MODELO MESCLADO AVALIADO",
+            f"- **eval_loss (16 bits, validação {conjunto}):** {valor:.6f}"
+            + (f"\n- **eval_loss em memória no fim do treino:** {referencia:.6f}" if referencia else ""))
+        with open(os.path.join(out_dir, "metrics_summary.json"), "w") as fp:
+            Util.json_dump(stats, fp, indent=2)
+        self._gerar_resumo_treino(out_dir, stats, is_best)
 
     # ------------------------- curriculum: descongelamento progressivo ----
     # Regex para extrair o índice do bloco transformer a partir do nome do parâmetro.
@@ -2448,7 +2584,9 @@ class LLMsTrainer:
         tipo_memoria = getattr(self, "_tipo_etapa_atual", self._etapas[0].tipo.lower() if self._etapas else "full")
         novo_tipo = etapa.tipo.lower()
         
-        precisa_recarregar = alvo_nbits != nbits_memoria
+        # Full depois de LoRA sempre recarrega: parte do modelo já mesclado, sem adaptadores
+        # (os checkpoints de um PeftModel não guardariam os pesos base treinados na etapa Full)
+        precisa_recarregar = alvo_nbits != nbits_memoria or (novo_tipo == "full" and self._lora_applied)
         
         # Verifica se precisamos recarregar por conta da mudança de attn_impl (ex: eager <-> sdpa)
         # Isso ocorre se o usuário ativou full_com_sdpa e a etapa muda de LoRA para Full ou vice-versa
@@ -2462,34 +2600,16 @@ class LLMsTrainer:
                 logger.info(f"🔄 Etapa '{etapa.alias}' exige quantização nbits={alvo_nbits} (atual: {nbits_memoria}). Descarregando e recarregando o modelo...")
             elif tipo_memoria != novo_tipo:
                 logger.info(f"🔄 Etapa '{etapa.alias}' exige troca de atenção (tipo mudou de {tipo_memoria} para {novo_tipo}). Descarregando e recarregando o modelo...")
+            else:
+                logger.info(f"🔄 Etapa '{etapa.alias}' parte do modelo com o LoRA mesclado. Recarregando o modelo...")
                 
             import gc
             
-            # Se pipeline tem etapas full e LoRA está aplicado, merge antes de descartar
-            # para preservar pesos base treinados na etapa full
+            # O modelo em memória vai ser descartado: garante o LoRA nos pesos salvos, de onde a
+            # etapa parte. Normalmente já foi mesclado no fim da etapa anterior (_save_model).
             if self._pipeline_tem_full and self._lora_applied and hasattr(self, "model"):
-                out_dir = self._yaml_config.modelo.saida
-                logger.info("💾 Merge LoRA→base antes de recarregar (preservando pesos full)...")
-                if nbits_memoria == 4:
-                    # Guarda-corpo (não é fix automático — alterar o fluxo de merge é invasivo):
-                    # deixa o fenômeno registrado no log dos experimentos.
-                    logger.warning(
-                        "⚠️  Merge LoRA→base com modelo em 4 bits: o merge dequantiza e "
-                        "REQUANTIZA cada camada, introduzindo erro de quantização nos pesos "
-                        "salvos (fonte do degrau de loss na transição de regime). "
-                        "Para eliminar o efeito, rode as etapas LoRA com nbits: 16."
-                    )
-                self.model.merge_adapter()
-                self.model.save_pretrained(out_dir, safe_serialization=True)
-                self.tokenizer.save_pretrained(out_dir)
-                self.model.unmerge_adapter()
-                # Remove adapter files para que _detectar_tipo_modelo_saida retorne 'full'
-                for _f_name in ["adapter_config.json", "adapter_model.safetensors", "adapter_model.bin"]:
-                    _f_path = os.path.join(out_dir, _f_name)
-                    if os.path.exists(_f_path):
-                        os.remove(_f_path)
+                self._salvar_lora_mesclado()
                 self._lora_applied = False
-                logger.info("✅ Modelo full salvo com pesos base atualizados")
             
             # Limpeza completa de memória
             if hasattr(self, "_global_eval_callback"):
@@ -2515,28 +2635,12 @@ class LLMsTrainer:
                 print_cores("⚠️ Erro ao liberar memória com malloc_trim(0) para SO, mas continuando.")
                 pass  # Ignora em plataformas sem glibc (macOS, Windows)
             
-            # Sobrescreve YAML temporariamente para _load_model ler
-            _nbits_global_original = self._yaml_config.treinamento.nbits
-            self._yaml_config.treinamento.nbits = alvo_nbits
-            
-            # Atualiza tipo da etapa ANTES do _load_model (usado para selecionar attn_implementation).
-            # Redundante com a atribuição após o bloco de reload, mas NÃO removível:
-            # aqui ela precisa acontecer antes de _load_model(); lá ela cobre o caso sem recarga.
-            self._tipo_etapa_atual = novo_tipo
-            
-            # Recarrega o modelo base / adaptadores persistidos na saída
-            self.model, self.tokenizer = self._load_model()
-            
-            # Atualiza o template de chat com o tokenizer novo
-            self.chat_handler = TreinarChatTemplate(self.tokenizer, self._yaml_config.modelo.base)
-            self.tokenizer = self.chat_handler.tokenizer
-            
-            # Restaura global no YAML e avança status de memória
-            self._yaml_config.treinamento.nbits = _nbits_global_original
-            self._nbits_atual = alvo_nbits
+            self._carregar_modelo_da_saida(alvo_nbits, novo_tipo)
 
         # Atualiza tracking do tipo de etapa (independente de reload — para o caso sem recarga)
         self._tipo_etapa_atual = novo_tipo
+        self._etapa_index_atual = step_index
+        self._lora_mesclado = False  # os pesos em memória voltam a mudar nesta etapa
 
         # === Alterna modo de treinamento conforme tipo da etapa ===
         if etapa.tipo == "full":
@@ -2766,6 +2870,7 @@ class LLMsTrainer:
             "warmup_steps": treino_cfg.warmup_steps,
         }
 
+        stats = None
         for step_index, etapa_atual in enumerate(self._etapas):
             # --- Pula etapas já concluídas na retomada ---
             if step_index < etapa_retomada:
@@ -2946,6 +3051,9 @@ class LLMsTrainer:
             stats = {
                 **train_stats.metrics,
                 "global_step":       train_stats.global_step,
+                # Acumulado das etapas anteriores: global_step e epoch são só desta etapa
+                "step_offset":       step_offset_global,
+                "epoch_offset":      epoch_offset_global,
                 "training_loss":     train_stats.training_loss,
                 "mem_gpu_before":    antes,
                 "mem_gpu_after":     depois,
@@ -2998,7 +3106,7 @@ class LLMsTrainer:
             self._historico.evento_geracao_estatisticas()
 
             # Grava o modelo antes do último eval (pode dar erro de memória no eval)
-            self._save_model(stats=stats)
+            self._save_model(stats=stats, final=False)
 
             # Garante um eval FINAL mesmo que já tenha havido evals em steps
             eval_loss = None
@@ -3106,6 +3214,9 @@ class LLMsTrainer:
 
         # O treinamento encerrou completamente o pipeline requerido. Registrar trava.
         self._tracker.marcar_conclusao(total_etapas=total_etapas, target_epochs=target_epochs_yaml)
+
+        # Depois da trava: uma interrupção durante este eval não afeta a retomada
+        self._avaliar_modelo_mesclado(stats)
 
     # ------------------------- modo FUSÃO --------------------------------
     def _aplicar_regime_fusao(self) -> None:
@@ -3405,7 +3516,7 @@ class LLMsTrainer:
         self._historico.evento_geracao_estatisticas()
 
         # Grava o modelo antes do último eval (pode dar erro de memória no eval)
-        self._save_model(stats=stats)
+        self._save_model(stats=stats, final=not self.eval_ds)
 
         # Eval FINAL (global — o único que existe no modo fundido)
         if self.eval_ds:
@@ -3427,7 +3538,14 @@ class LLMsTrainer:
         )
 
     # ------------------------- salvamento --------------------------------
-    def _save_model(self, stats = None):
+    def _save_model(self, stats = None, final: bool = True):
+        """Salva o modelo da etapa na pasta de saída.
+
+        Args:
+            stats: métricas da etapa (metrics_summary.json e RESUMO_TREINO.md)
+            final: False no salvamento de segurança antes da última avaliação; nele o LoRA de um
+                pipeline misto fica como adaptador, e o merge é feito no salvamento final
+        """
         out_dir = self._yaml_config.modelo.saida
         os.makedirs(out_dir, exist_ok=True)
         
@@ -3441,42 +3559,32 @@ class LLMsTrainer:
         
         # === Estratégia de salvamento ===
         # Pipeline misto (full + LoRA):
-        #   - Sempre faz merge LoRA→base, independente de qual etapa terminou por último.
-        #   - Resultado: modelo full auto-contido (apenas model.safetensors, sem adapter files).
-        #   - Adapter files são removidos para evitar conflito com vLLM/HF ao carregar.
+        #   - Merge LoRA→base no fim de cada sequência de etapas LoRA (antes de uma full ou no fim).
+        #     Resultado: modelo completo auto-contido, sem adapter files.
+        #   - Entre etapas LoRA seguidas, o mesmo adaptador continua treinando: a pasta fica com os
+        #     pesos base e o adaptador, e a retomada continua dele sem aplicá-lo em dobro.
         # Pipeline LoRA puro (sem etapas full):
         #   - Salva apenas adapter files (~50MB). Requer modelo base separado para inferência.
         
         _salvar_como_full = (
             self._pipeline_tem_full 
             and self._lora_applied
+            and final
+            and not self._proxima_etapa_continua_lora()
         )
         
         if _salvar_como_full:
-            # Merge reversível: incorpora LoRA nos pesos base para salvar modelo completo
             from lbds.core.sysinfo import MemoryLogger
             MemoryLogger.set_nome_etapa("Merge LoRA→base")
-            logger.info("💾 MERGE+SAVE: Incorporando LoRA nos pesos base para salvar modelo full auto-contido...")
-            self.model.merge_adapter()
-            self.model.save_pretrained(out_dir, safe_serialization=True)
-            self.tokenizer.save_pretrained(out_dir)
-            self.model.unmerge_adapter()
-            # Remove adapter files para marcar como 'full' no disco
-            for _f_name in ["adapter_config.json", "adapter_model.safetensors", "adapter_model.bin"]:
-                _f_path = os.path.join(out_dir, _f_name)
-                if os.path.exists(_f_path):
-                    os.remove(_f_path)
-            # NÃO alterar _lora_applied: o modelo na memória ainda é PeftModel
-            # (unmerge_adapter restaurou os adapters). Alterar o flag causava bug quando
-            # _save_model era chamado 2x na mesma etapa: a 2ª chamada caía no else e
-            # PeftModel.save_pretrained recriava adapter files, desfazendo o merge.
-            print_cores(f"<verde>✅ 💾 MERGE+SAVE: Modelo full salvo (merge LoRA→base, auto-contido): {out_dir}</verde>", color_auto=False)
+            self._salvar_lora_mesclado()
         else:
             # Salva o modelo como está (LoRA: adapters; Full sem LoRA: modelo completo)
             from lbds.core.sysinfo import MemoryLogger
             MemoryLogger.set_nome_etapa("Salvamento do Modelo Final")
             self.model.save_pretrained(out_dir)
             self.tokenizer.save_pretrained(out_dir)
+            if not self._lora_applied:
+                self._base_pesos = out_dir  # um LoRA aplicado depois, em memória, parte destes pesos
             # Log do que foi salvo
             _adapter_cfg = os.path.join(out_dir, "adapter_config.json")
             _adapter_st = os.path.join(out_dir, "adapter_model.safetensors")
@@ -3498,6 +3606,13 @@ class LLMsTrainer:
             # --- Gera RESUMO_TREINO.md junto com o modelo ---
             self._gerar_resumo_treino(out_dir, stats, _is_best)
         print_cores(r"<verde>Modelo salvo com sucesso \o/</verde>", color_auto=False)
+
+    def _proxima_etapa_continua_lora(self) -> bool:
+        """True se a próxima etapa também é LoRA e segue treinando o adaptador em memória."""
+        if getattr(self, "_fusao_ativa", False):
+            return False
+        proxima = getattr(self, "_etapa_index_atual", 0) + 1
+        return proxima < len(self._etapas) and self._etapas[proxima].tipo.lower() == "lora"
 
     def _gerar_resumo_treino(self, out_dir: str, stats: dict, is_best: bool) -> None:
         """Gera RESUMO_TREINO.md na pasta do modelo com dados essenciais do ponto salvo.
@@ -3548,17 +3663,18 @@ class LLMsTrainer:
             _best_ckpt = stats.get("best_checkpoint")
             _best_loss = stats.get("best_eval_loss")
             _best_step = stats.get("best_checkpoint_step")
-            _global_step = stats.get("global_step", 0)
+            _posicao = posicao_no_treino(stats)
+            _steps_total = _posicao["steps_total"]
             _verificado = stats.get("best_verificado")
             
             if is_best and _best_ckpt:
-                _epoca_best = round(_best_step / (_global_step / stats.get("epoch", 1)), 2) if _global_step and stats.get("epoch") else "?"
+                _epoca_best = _posicao["epoca_best"] if _posicao["epoca_best"] is not None else "?"
                 linhas.append(f"| Informação | Valor |")
                 linhas.append(f"|---|---|")
                 linhas.append(f"| **Status** | ✅ **MELHOR CHECKPOINT** (menor eval_loss) |")
                 linhas.append(f"| Checkpoint de origem | `{_best_ckpt}` |")
                 linhas.append(f"| eval_loss (best) | **{_best_loss:.6f}** |" if _best_loss is not None else f"| eval_loss (best) | N/A |")
-                linhas.append(f"| Step do best | {_best_step} de {_global_step} ({(_best_step/_global_step*100):.1f}% do treino) |" if _best_step and _global_step else "")
+                linhas.append(f"| Step do best | {_best_step} de {_steps_total} ({_posicao['pct_best']:.1f}% do treino) |" if _posicao["pct_best"] is not None else "")
                 linhas.append(f"| Época aprox. do best | ~{_epoca_best} |")
                 
                 _best_tokens = stats.get("best_checkpoint_tokens")
@@ -3578,7 +3694,7 @@ class LLMsTrainer:
                 linhas.append(f"| Informação | Valor |")
                 linhas.append(f"|---|---|")
                 linhas.append(f"| **Status** | ℹ️ Último step (sem validação ou best checkpoint indisponível) |")
-                linhas.append(f"| Step final | {_global_step} |")
+                linhas.append(f"| Step final | {_steps_total} |")
                 if _best_ckpt:
                     linhas.append(f"| Best checkpoint registrado | `{_best_ckpt}` |")
                     linhas.append(f"| eval_loss (best) | {_best_loss:.6f} |" if _best_loss is not None else "")
@@ -3606,8 +3722,14 @@ class LLMsTrainer:
             if _eval_loss_global is not None:
                 linhas.append(f"| eval_loss_global (final) | {_eval_loss_global:.6f} |")
             
-            linhas.append(f"| Épocas | {stats.get('epoch', '?')} |")
-            linhas.append(f"| Steps totais | {_global_step} |")
+            _eval_loss_mesclado = stats.get("eval_loss_mesclado")
+            if _eval_loss_mesclado is not None:
+                _conjunto = stats.get("eval_loss_mesclado_conjunto", "etapa")
+                linhas.append(f"| eval_loss do modelo mesclado salvo (16 bits, validação {_conjunto}) "
+                              f"| {_eval_loss_mesclado:.6f} |")
+            
+            linhas.append(f"| Épocas | {_posicao['epocas']} |")
+            linhas.append(f"| Steps totais | {_posicao['steps']} |")
             linhas.append(f"| Dataset treino | {stats.get('ds_train_len', '?')} instâncias |")
             linhas.append(f"| Dataset eval | {stats.get('ds_eval_len', '?')} instâncias |")
             
