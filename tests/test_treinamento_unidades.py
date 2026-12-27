@@ -174,6 +174,7 @@ def test_tracker_retomada_e_conclusao(tmp_path):
     tr.marcar_conclusao(3, target_epochs=2.0)
     assert tr.is_concluido()
     assert tr.obter_estado_retomada(3) == (2, _ACUMULADOS)  # concluído e retomado: preserva os offsets
+    assert tr.obter_estado_retomada(5) == (3, _ACUMULADOS)  # etapas acrescentadas: começa na primeira delas
     eventos = [json.loads(l)["event"] for l in Path(tr.metrics_file).read_text().splitlines()]
     assert eventos == ["etapa_inicio", "etapa_fim", "treinamento_concluido"]
 

@@ -11,6 +11,7 @@ for _pacote in ("torch", "trl", "peft"):
 
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
+from safetensors.torch import save_file
 from transformers import AutoModelForCausalLM, Qwen2Config, Qwen2ForCausalLM
 
 from lbds.treinamento.model_loader import ARQ_LORA_MESCLADO, ModelLoader
@@ -56,6 +57,7 @@ def _treinador(saida, tipos, etapa, model, base):
     t._etapa_index_atual, t._base_pesos, t.model = etapa, str(base), model
     t._lora_applied, t.trainer, t.save_checkpoints = isinstance(model, PeftModel), None, True
     t.tokenizer = SimpleNamespace(save_pretrained=lambda pasta: None)
+    t._tracker = SimpleNamespace(offsets_da_etapa=lambda i: {0})
     t._historico = SimpleNamespace(evento_modelo_salvo=lambda *a: None, evento_checkpoint_encontrado=lambda *a: None)
     return t
 
@@ -63,8 +65,8 @@ def _treinador(saida, tipos, etapa, model, base):
 def _checkpoint(saida, step):
     pasta = saida / "chkpt" / f"checkpoint-{step:05d}"
     pasta.mkdir(parents=True)
-    for arq in ("training_args.bin", "trainer_state.json"):
-        (pasta / arq).write_text("{}")
+    (pasta / "trainer_state.json").write_text(json.dumps({"global_step": step}))
+    save_file({"w": torch.zeros(1)}, pasta / "adapter_model.safetensors")
     return str(pasta)
 
 
@@ -126,7 +128,7 @@ def test_fim_da_sequencia_lora_salva_o_modelo_completo(tmp_path, tipos, etapa):
     t = _treinador(saida, tipos, etapa, m, base)
 
     t._save_model(final=False)  # antes do último eval: só o adaptador; ainda dá para retomar
-    assert (saida / "adapter_config.json").exists() and t._find_latest_checkpoint() == ultimo
+    assert (saida / "adapter_config.json").exists() and t._find_latest_checkpoint(etapa) == ultimo
     t._save_model()
     t._save_model()  # repetir não aplica o LoRA em dobro
     assert torch.allclose(_logits(_abrir(saida)), esperado, atol=0.02)
@@ -134,9 +136,9 @@ def test_fim_da_sequencia_lora_salva_o_modelo_completo(tmp_path, tipos, etapa):
     registro = json.loads((saida / ARQ_LORA_MESCLADO).read_text())
     assert registro["ultimo_checkpoint_step"] == 8 and registro["concluido"] is True
 
-    assert t._find_latest_checkpoint() is None  # o LoRA do step 8 já está nos pesos salvos
+    assert t._find_latest_checkpoint(etapa) is None  # o LoRA do step 8 já está nos pesos salvos
     novo = _checkpoint(saida, 9)
-    assert t._find_latest_checkpoint() == novo
+    assert t._find_latest_checkpoint(etapa) == novo
 
 
 def test_entre_etapas_lora_a_base_do_adaptador_e_preservada(tmp_path):

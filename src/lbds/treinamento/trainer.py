@@ -19,8 +19,10 @@ Uso:
 **FUNCIONALIDADE DE CHECKPOINTS:**
 * O treinamento verifica automaticamente por checkpoints existentes na pasta
   output_dir/chkpt e tenta continuar do último checkpoint válido.
-* Se houver erro ao carregar checkpoint (mudança de parâmetros), o treinamento
-  reinicia do zero mas preserva o modelo LoRA já treinado.
+  Em curriculum, só valem os checkpoints da etapa interrompida (ver retomada.py);
+  sem nenhum, a etapa recomeça do modelo salvo pela anterior.
+* Se houver erro ao carregar o checkpoint, o treinamento para: nada é refeito sobre
+  um modelo que pode ter sido alterado pela carga.
 * Use resume_from_checkpoint: false no YAML para desabilitar checkpoints.
 
 Um YAML de exemplo comentado é gerado por ``lbds-treinar --criar-exemplo novo.yaml``.
@@ -89,6 +91,7 @@ from lbds.treinamento.model_loader import ARQ_LORA_MESCLADO, ModelLoader, Quanti
 # Import da nova classe de configuração YAML e Gerador de Relatório
 from lbds.treinamento.config import YamlTreinamento, calcular_rouge_l
 from lbds.treinamento.report import GeradorRelatorio, posicao_no_treino
+from lbds.treinamento import retomada
 from lbds.treinamento.chat_templates import TreinarChatTemplate, get_data_collator_for_completion_only
 from lbds import versao_completa
 from lbds.core.util import Util
@@ -561,8 +564,9 @@ class CheckpointRenameCallback(TrainerCallback):
     """
     
     def __init__(self, checkpoint_base_dir: str, step_offset: int = 0,
-                 padding: int = 5, save_checkpoints_qtd: int = 0):
+                 padding: int = 5, save_checkpoints_qtd: int = 0, etapa: dict = None):
         self.checkpoint_base_dir = checkpoint_base_dir
+        self.etapa = etapa or {"etapa_index": 0, "alias": "Principal", "tipo": "", "fusao": False}
         self.step_offset = step_offset
         self.padding = padding
         self.save_checkpoints_qtd = save_checkpoints_qtd  # 0 = manter todos
@@ -581,25 +585,34 @@ class CheckpointRenameCallback(TrainerCallback):
         original_path = os.path.join(self.checkpoint_base_dir, original_name)
         padded_path = os.path.join(self.checkpoint_base_dir, padded_name)
         
-        if os.path.exists(original_path) and not os.path.exists(padded_path):
+        if original_name != padded_name and os.path.exists(original_path):
             try:
+                if os.path.exists(padded_path):
+                    # O nome final está ocupado por um checkpoint de outra tentativa da etapa: o que
+                    # vale é o que acabou de ser gravado
+                    movido = retomada.descartar_checkpoint(padded_path)
+                    logger.warning(f"⚠️  {padded_name} já existia, de uma tentativa anterior: movido para {movido}")
                 os.rename(original_path, padded_path)
                 logger.debug(f"Checkpoint renomeado: {original_name} -> {padded_name}")
-                # Atualiza best_model_checkpoint para que o Trainer consiga
-                # encontrar o melhor modelo após a renomeação (load_best_model_at_end)
-                if state.best_model_checkpoint and state.best_model_checkpoint.rstrip("/") == original_path.rstrip("/"):
-                    state.best_model_checkpoint = padded_path
-                    logger.debug(f"best_model_checkpoint atualizado: {padded_path}")
-            except Exception as e:
+            except OSError as e:
                 logger.warning(f"Erro ao renomear checkpoint: {e}")
-        elif os.path.exists(padded_path):
-            # Esperado em resume_from_checkpoint (checkpoint já foi renomeado)
-            logger.debug(f"Checkpoint já existe com zero-padding: {padded_name}")
-            # Mesmo sem renomear, garante que best_model_checkpoint aponte para o nome correto
-            if state.best_model_checkpoint and state.best_model_checkpoint.rstrip("/") == original_path.rstrip("/"):
-                state.best_model_checkpoint = padded_path
-                logger.debug(f"best_model_checkpoint corrigido: {padded_path}")
-        
+                padded_path = original_path
+
+        # O Trainer registrou o melhor checkpoint com o nome original, na memória e no
+        # trainer_state.json já gravado: os dois têm de apontar para a pasta renomeada, para
+        # load_best_model_at_end encontrá-la agora e numa retomada
+        if (state.best_model_checkpoint and padded_path != original_path and os.path.exists(padded_path)
+                and state.best_model_checkpoint.rstrip("/") == original_path.rstrip("/")):
+            state.best_model_checkpoint = padded_path
+            arq_estado = os.path.join(padded_path, retomada.ARQ_ESTADO_HF)
+            state.save_to_json(arq_estado + ".tmp")
+            os.replace(arq_estado + ".tmp", arq_estado)
+            logger.debug(f"best_model_checkpoint atualizado: {padded_path}")
+
+        # Por último: a existência de etapa.json indica checkpoint completo
+        if os.path.exists(padded_path):
+            retomada.marcar_etapa(padded_path, self.etapa, state.global_step, self.step_offset)
+
         # Limpa checkpoints antigos após renomear
         self._limpar_checkpoints(state)
     
@@ -761,28 +774,18 @@ class CheckpointRenameCallback(TrainerCallback):
         
         etapa_anterior.sort(key=lambda x: x[0])
         
-        # Identifica melhor checkpoint: lê trainer_state.json dentro de cada checkpoint
+        # Melhor checkpoint: o registrado no trainer_state.json mais recente, que viu a etapa
+        # inteira (os anteriores registram o melhor até o step deles)
         melhor_step = None
-        melhor_loss = float('inf')
-        for step_num, dirname in etapa_anterior:
-            state_file = os.path.join(checkpoint_base_dir, dirname, "trainer_state.json")
-            if os.path.exists(state_file):
-                try:
-                    import json
-                    with open(state_file, 'r') as f:
-                        ts = json.load(f)
-                    best_ckpt = ts.get("best_model_checkpoint", "")
-                    best_metric = ts.get("best_metric")
-                    # Se este checkpoint é o best_model_checkpoint registrado
-                    if best_ckpt and dirname in best_ckpt:
-                        melhor_step = step_num
-                        break
-                    # Fallback: compara eval_loss se disponível
-                    if best_metric is not None and best_metric < melhor_loss:
-                        melhor_loss = best_metric
-                        melhor_step = step_num
-                except Exception:
-                    pass
+        for _, dirname in reversed(etapa_anterior):
+            caminho = os.path.join(checkpoint_base_dir, dirname)
+            estado, problema = retomada.conferir_checkpoint(caminho)
+            if problema:
+                continue
+            melhor = retomada.localizar_melhor(caminho, estado)
+            if melhor:
+                melhor_step = int(os.path.basename(melhor).split("-")[1])
+                break
         
         # Se não encontrou melhor, usa o mais recente
         if melhor_step is None:
@@ -1547,6 +1550,8 @@ class LLMsTrainer:
         # Rastreia se LoRA já está aplicado ao modelo
         # True apenas se carregou modelo LoRA existente (retomada)
         self._lora_applied = lora_ok
+        # Havia um modelo na pasta de saída e ele não abriu: em memória está o modelo base
+        self._saida_ilegivel = bool(tipo_saida) and not (lora_ok or full_ok or self.force_base)
 
         # Imprime informações do modelo
         ModelLoader.print_model_info(model, tokenizer)
@@ -2086,6 +2091,7 @@ class LLMsTrainer:
             trainer.add_callback(CheckpointRenameCallback(
                 chkpt_dir, step_offset=step_offset,
                 save_checkpoints_qtd=self._yaml_config.treinamento.save_checkpoints_qtd,
+                etapa=self._identificar_etapa(etapa_index),
             ))
         
         # 4. GlobalEvalCallback (avaliação em todas as etapas do curriculum)
@@ -2207,7 +2213,7 @@ class LLMsTrainer:
             print_cores(f'   <verde>✅ Labels verificados: {total_validos}/{total_tokens} tokens com loss ({pct_resp:.1f}%)</verde>', color_auto=False)
 
     # ------------------------- checkpoint management --------------------- 
-    def _limpar_metricas_etapa_interrompida(self, etapa_retomada: int) -> None:
+    def _limpar_metricas_etapa_interrompida(self, etapa_retomada: int, ate_step: int = 0) -> None:
         """Remove métricas parciais da etapa interrompida, preservando etapas concluídas.
         
         Ao retomar um treinamento interrompido na etapa N, o arquivo
@@ -2215,9 +2221,14 @@ class LLMsTrainer:
         (antes do crash). Este método remove esses registros para que
         a etapa seja re-registrada de forma limpa, gerando um gráfico
         contínuo e consistente.
+
+        Com ``ate_step``, os registros da etapa até esse step ficam: são os do trecho que o
+        checkpoint retomado já treinou e que não será refeito. O melhor checkpoint pode estar nele,
+        e o custo do modelo salvo é lido desses registros.
         
         Args:
             etapa_retomada: Índice da etapa a retomar (registros com etapa_index >= este valor são removidos)
+            ate_step: step (do treino inteiro) do checkpoint retomado; 0 se a etapa recomeça do início
         """
         metrics_file = os.path.join(self._yaml_config.treinamento_dir, "training_metrics.jsonl")
         if not os.path.isfile(metrics_file):
@@ -2234,7 +2245,9 @@ class LLMsTrainer:
                     try:
                         reg = json.loads(line)
                         idx = reg.get("etapa_index", 0)
-                        if idx < etapa_retomada:
+                        ja_treinado = (idx == etapa_retomada and reg.get("event") != "train_begin"
+                                       and 0 < (reg.get("step_global") or 0) <= ate_step)
+                        if idx < etapa_retomada or ja_treinado:
                             linhas_mantidas.append(line + "\n")
                         else:
                             linhas_removidas += 1
@@ -2247,16 +2260,38 @@ class LLMsTrainer:
                     f.writelines(linhas_mantidas)
                 logger.info(
                     f"<cinza>   🧹 Métricas da etapa interrompida removidas: "
-                    f"{linhas_removidas} registros (etapa_index >= {etapa_retomada}), "
+                    f"{linhas_removidas} registros (etapa_index >= {etapa_retomada}"
+                    f"{f', depois do step {ate_step}' if ate_step else ''}), "
                     f"{len(linhas_mantidas)} registros preservados</cinza>"
                 )
         except Exception as e:
             logger.warning(f"⚠️  Erro ao limpar métricas da etapa interrompida: {e}")
-    def _find_latest_checkpoint(self) -> str:
-        """Encontra o checkpoint mais recente na pasta de checkpoints.
-        
+
+    def _identificar_etapa(self, etapa_index: int) -> dict:
+        """Identificação da etapa gravada em ``etapa.json`` e conferida na retomada."""
+        if getattr(self, "_fusao_ativa", False):
+            return {"etapa_index": 0, "alias": "FUSÃO", "tipo": self._fusao_cfg.tipo, "fusao": True}
+        etapa = self._etapas[etapa_index]
+        return {"etapa_index": etapa_index, "alias": etapa.alias, "tipo": etapa.tipo.lower(), "fusao": False}
+
+    def _offsets_possiveis(self, etapa_index: int, step_offset: int) -> set:
+        """Steps em que a etapa pode ter começado (só para checkpoints sem ``etapa.json``)."""
+        if getattr(self, "_fusao_ativa", False):
+            return {0}
+        return {step_offset, *self._tracker.offsets_da_etapa(etapa_index), *([0] if etapa_index == 0 else [])}
+
+    def _find_latest_checkpoint(self, etapa_index: int = 0, step_offset: int = 0) -> str:
+        """Checkpoint mais recente da etapa que pode ser retomado.
+
+        Checkpoints de outras etapas, incompletos ou já incorporados ao modelo salvo são recusados,
+        e o log diz por quê.
+
+        Args:
+            etapa_index: etapa a retomar
+            step_offset: total de steps do treino antes dela
+
         Returns:
-            str: Caminho para o checkpoint mais recente ou None se não houver
+            str: Caminho do checkpoint ou None se nenhum serve
         """
         # verifica se o resume está habilitado na configuração
         if not self._yaml_config.treinamento.resume_from_checkpoint:
@@ -2265,51 +2300,149 @@ class LLMsTrainer:
             
         if not self.save_checkpoints:
             return None
-            
-        checkpoint_dir = os.path.join(self._yaml_config.modelo.saida, "chkpt")
-        if not os.path.exists(checkpoint_dir):
-            return None
-        
-        # procura por pastas checkpoint-* 
-        checkpoints = []
-        for item in os.listdir(checkpoint_dir):
-            item_path = os.path.join(checkpoint_dir, item)
-            if os.path.isdir(item_path) and item.startswith("checkpoint-"):
-                try:
-                    step_num = int(item.split("-")[1])
-                    checkpoints.append((step_num, item_path))
-                except (IndexError, ValueError):
-                    continue
-        
-        # Checkpoints até este step são de um LoRA que já está nos pesos salvos (carregados como
-        # base): retomar deles aplicaria o adaptador em dobro
-        step_mesclado = self._step_lora_mesclado()
-        incorporados = [c for c in checkpoints if c[0] <= step_mesclado]
-        checkpoints = [c for c in checkpoints if c[0] > step_mesclado]
-        if incorporados and not checkpoints:
-            logger.info(f"ℹ️  Checkpoints até o step {step_mesclado} já estão incorporados ao modelo salvo; "
-                        f"a etapa parte dele, sem retomar de checkpoint.")
 
-        if not checkpoints:
+        escolha = retomada.escolher_checkpoint(
+            os.path.join(self._yaml_config.modelo.saida, "chkpt"),
+            etapa=self._identificar_etapa(etapa_index),
+            offsets=self._offsets_possiveis(etapa_index, step_offset),
+            step_mesclado=self._step_lora_mesclado(),
+        )
+        for _, caminho, motivo in escolha.recusados:
+            logger.info(f"⏭️  {os.path.basename(caminho)} não usado na retomada: {motivo}")
+        if escolha.caminho is None:
             return None
-            
-        # retorna o checkpoint com maior número de step
-        latest_step, latest_path = max(checkpoints, key=lambda x: x[0])
-        
-        # verifica se é um checkpoint válido (contém os arquivos necessários)
-        required_files = ["training_args.bin", "trainer_state.json"]
-        alternative_files = ["model.safetensors"]  # formato alternativo
-        
-        has_required = all(os.path.exists(os.path.join(latest_path, f)) for f in required_files)
-        has_alternative = any(os.path.exists(os.path.join(latest_path, f)) for f in alternative_files)
-        
-        if has_required or (has_alternative and os.path.exists(os.path.join(latest_path, "trainer_state.json"))):
-            print_cores(f"<verde>✅ Checkpoint encontrado: {latest_path} (step {latest_step})</verde>", color_auto=False)
-            self._historico.evento_checkpoint_encontrado(latest_path, latest_step)
-            return latest_path
-        else:
-            print(f"⚠️  Checkpoint incompleto encontrado: {latest_path}")
-            return None
+        print_cores(f"<verde>✅ Checkpoint encontrado: {escolha.caminho} ({escolha.detalhe})</verde>", color_auto=False)
+        self._historico.evento_checkpoint_encontrado(escolha.caminho, escolha.step)
+        return escolha.caminho
+
+    def _liberar_nomes_de_checkpoints(self, step_offset: int, checkpoint_path: str = None) -> None:
+        """Tira do caminho os checkpoints que a etapa vai gravar de novo.
+
+        São os posteriores ao ponto de partida: o checkpoint retomado ou, sem ele, o início da
+        etapa. Ficam em ``chkpt/recusados/``; nada é apagado.
+        """
+        partida = step_offset
+        if checkpoint_path:
+            partida = max(partida, int(os.path.basename(checkpoint_path).split("-")[1]))
+        for step, caminho in retomada.listar_checkpoints(os.path.join(self._yaml_config.modelo.saida, "chkpt")):
+            if step > partida:
+                movido = retomada.descartar_checkpoint(caminho)
+                logger.warning(f"⚠️  {os.path.basename(caminho)} não serve para esta etapa e foi movido para "
+                               f"{movido} (pode ser apagado)")
+
+    def _treinar_do_checkpoint(self, checkpoint_path: str, etapa_index: int = 0, step_offset: int = 0):
+        """``trainer.train()`` a partir do checkpoint.
+
+        Raises:
+            RuntimeError: se o checkpoint não puder ser carregado. O treino não recomeça sozinho: o
+                modelo em memória pode já ter parte dos pesos do checkpoint.
+        """
+        mensagem = retomada.corrigir_melhor(checkpoint_path, self._identificar_etapa(etapa_index),
+                                            self._offsets_possiveis(etapa_index, step_offset))
+        if mensagem:
+            logger.info(f"🏆 {os.path.basename(checkpoint_path)}: {mensagem}")
+
+        class _PrimeiroStep(TrainerCallback):
+            comecou = False
+
+            def on_step_begin(self, args, state, control, **kwargs):
+                self.comecou = True
+
+        marca = _PrimeiroStep()
+        self.trainer.add_callback(marca)
+        try:
+            train_stats = self.trainer.train(resume_from_checkpoint=checkpoint_path)
+        except Exception as e:
+            if marca.comecou:
+                raise  # erro do treino, e não da carga do checkpoint
+            self._historico.evento_checkpoint_retomado(sucesso=False, erro=str(e))
+            raise RuntimeError(
+                f"Não foi possível retomar do checkpoint {checkpoint_path}: {e}\n"
+                f"O treino parou sem alterar o modelo salvo. Se a configuração mudou desde o checkpoint, "
+                f"restaure-a. Se o checkpoint está danificado, tire a pasta dele de chkpt/ e rode de novo: "
+                f"a retomada usa o anterior da mesma etapa ou, sem nenhum, refaz a etapa do início."
+            ) from e
+        print_cores("<verde>✅ Treinamento continuado com sucesso a partir do checkpoint</verde>", color_auto=False)
+        self._historico.evento_checkpoint_retomado(sucesso=True)
+        return train_stats
+
+    # ------------------------- origem do modelo salvo --------------------
+    def _id_modelo_salvo(self) -> str:
+        """Id do modelo que está na pasta de saída; "" se não há modelo nela."""
+        from lbds.treinamento.actions import _detectar_tipo_modelo_saida
+        saida = self._yaml_config.modelo.saida
+        if not _detectar_tipo_modelo_saida(saida):
+            return ""
+        registro = retomada.ler_modelo(saida, ARQ_LORA_MESCLADO)
+        # Modelo gravado por uma versão sem o registro: passa a ter um
+        return registro.get("id") or retomada.registrar_modelo(saida, retomada.COMPLETO, origem="anterior ao registro")
+
+    def _modelo_e_o_de_partida(self, etapa_index: int, step_offset: int, estado: dict) -> bool:
+        """True se o modelo da pasta de saída ainda é aquele de que a etapa interrompida partiu."""
+        id_salvo = self._id_modelo_salvo()
+        if not id_salvo and etapa_index > 0:
+            return False  # só a primeira etapa pode partir do modelo base
+        if estado.get("status") not in (self._tracker.STATUS_RUNNING, self._tracker.STATUS_FAILED):
+            return True  # nenhuma etapa em andamento: o modelo salvo é o ponto de partida
+        if "modelo_inicial" in estado:
+            return id_salvo == estado["modelo_inicial"]
+        if not id_salvo:
+            return True
+        return retomada.modelo_e_anterior_a_etapa(
+            self._yaml_config.modelo.saida, step_offset, self._tracker.inicio_da_etapa(etapa_index),
+            self.save_checkpoints)
+
+    def _exigir_modelo_de_partida(self, etapa_index: int, step_offset: int, estado: dict) -> None:
+        """Confere se a etapa pode ser refeita do início a partir da pasta de saída.
+
+        Raises:
+            RuntimeError: se o modelo salvo já tem (ou pode ter) o treino desta etapa: refazê-la
+                treinaria duas vezes com os mesmos dados
+        """
+        alias = self._etapas[etapa_index].alias
+        saida = self._yaml_config.modelo.saida
+        if not self._modelo_e_o_de_partida(etapa_index, step_offset, estado):
+            registro = retomada.ler_modelo(saida, ARQ_LORA_MESCLADO)
+            if not self._id_modelo_salvo():
+                motivo = "a pasta de saída não tem o modelo salvo pela etapa anterior"
+            elif "modelo_inicial" in estado and registro.get("etapa_index") is not None:
+                motivo = (f"o modelo da pasta de saída foi gravado pela etapa {registro['etapa_index'] + 1} "
+                          f"('{registro.get('alias')}', gravação: {registro.get('estado')})")
+            else:
+                motivo = "não é possível saber se o modelo da pasta de saída é anterior a esta etapa"
+            raise RuntimeError(
+                f"A etapa {etapa_index + 1} ('{alias}') foi interrompida e não tem checkpoint para continuar, e "
+                f"não pode ser refeita do início: {motivo}. Pasta: {saida}\n"
+                f"Restaure nela uma cópia do modelo da etapa anterior e os checkpoints, se houver, ou refaça o "
+                f"treino com --reset.")
+        if estado.get("status") in (self._tracker.STATUS_RUNNING, self._tracker.STATUS_FAILED):
+            origem = "do modelo salvo antes dela" if self._id_modelo_salvo() else "do modelo base"
+            logger.warning(f"⚠️  Nenhum checkpoint da etapa {etapa_index + 1} ('{alias}') para continuar: ela será "
+                           f"refeita do início, a partir {origem}.")
+
+    def _encerrar_etapa_ja_salva(self, target_epochs: float) -> None:
+        """Conclui no estado do curriculum uma etapa que terminou e salvou o modelo antes da queda.
+
+        Sem isso ela seria treinada de novo, sobre o modelo que já a inclui.
+        """
+        estado = self._tracker.carregar_estado()
+        indice, status = estado.get("current_step", 0), estado.get("status")
+        if status in (self._tracker.STATUS_RUNNING, self._tracker.STATUS_FAILED) and indice < len(self._etapas):
+            registro = retomada.ler_modelo(self._yaml_config.modelo.saida, ARQ_LORA_MESCLADO)
+            if (estado.get("modelo_inicial", registro.get("id")) != registro.get("id")
+                    and registro.get("estado") == retomada.COMPLETO
+                    and registro.get("etapa_index") == indice and registro.get("conclusao")):
+                alias = self._etapas[indice].alias
+                mensagem = (f"a etapa {indice + 1} ('{alias}') já tinha terminado e salvo o modelo quando o treino "
+                            f"foi interrompido: ela é dada como concluída, sem novo treino")
+                logger.info(f"<azul>🔄 Retomada: {mensagem}</azul>")
+                self._historico.registrar_evento("ETAPA CONCLUÍDA NA RETOMADA", f"- {mensagem}")
+                self._tracker.finalizar_etapa(step_index=indice, alias=alias, **registro["conclusao"])
+                status = self._tracker.STATUS_COMPLETED
+        if status == self._tracker.STATUS_COMPLETED and indice == len(self._etapas) - 1:
+            # Caiu entre concluir a última etapa e encerrar o treino
+            self._tracker.marcar_conclusao(total_etapas=len(self._etapas),
+                                           target_epochs=estado.get("epocas_alvo", target_epochs))
 
     # ------------------------- merge LoRA → modelo completo ---------------
     def _step_lora_mesclado(self) -> int:
@@ -2344,7 +2477,8 @@ class LLMsTrainer:
                  if (m := re.fullmatch(r"checkpoint-(\d+)", d))]
         n_camadas = ModelLoader.salvar_lora_mesclado(
             self.model, self._base_pesos, out_dir, self.tokenizer,
-            info={"ultimo_checkpoint_step": max(steps, default=0)})
+            info={"ultimo_checkpoint_step": max(steps, default=0),
+                  "gravacao_id": getattr(self, "_id_gravacao", "")})
         self._lora_mesclado = True
         print_cores(f"<verde>✅ 💾 MERGE+SAVE: modelo completo salvo com o LoRA em {n_camadas} camadas: {out_dir}</verde>",
                     color_auto=False)
@@ -2607,7 +2741,9 @@ class LLMsTrainer:
             
             # O modelo em memória vai ser descartado: garante o LoRA nos pesos salvos, de onde a
             # etapa parte. Normalmente já foi mesclado no fim da etapa anterior (_save_model).
-            if self._pipeline_tem_full and self._lora_applied and hasattr(self, "model"):
+            # Se a etapa é LoRA, é uma retomada: o adaptador da saída continua treinando, sem merge.
+            if (novo_tipo == "full" and self._pipeline_tem_full and self._lora_applied
+                    and hasattr(self, "model")):
                 self._salvar_lora_mesclado()
                 self._lora_applied = False
             
@@ -2803,13 +2939,14 @@ class LLMsTrainer:
         # ---------------------------------------------------------
         # Controle de Conclusão e Retomada
         # ---------------------------------------------------------
-        estado_pipeline = self._tracker.carregar_estado()
         # Usa pace_epochs_max como teto quando configurado (com pace_loss), senão pace_epochs
         def _epochs_efetivos(e):
             if e.pace_loss > 0 and e.pace_epochs_max > 0:
                 return e.pace_epochs_max
             return e.pace_epochs if e.pace_epochs > 0 else self._yaml_config.treinamento.epochs
         target_epochs_yaml = sum([_epochs_efetivos(e) for e in self._etapas])
+        self._encerrar_etapa_ja_salva(target_epochs_yaml)
+        estado_pipeline = self._tracker.carregar_estado()
         target_epochs_salvo = estado_pipeline.get("target_epochs", -1.0)
         
         # Se concluído e o número de etapas/épocas no YAML não aumentou, evite recomeçar
@@ -2846,8 +2983,6 @@ class LLMsTrainer:
         if is_retomada:
             print_cores(f"<azul>[4/6] Retomando treinamento a partir da etapa {etapa_retomada+1}/{total_etapas} "
                         f"('{self._etapas[etapa_retomada].alias}')…</azul>", color_auto=False)
-            # Limpa métricas parciais da etapa interrompida (mantém etapas concluídas)
-            self._limpar_metricas_etapa_interrompida(etapa_retomada)
         elif is_curriculum:
             print_cores(f"<azul>[4/6] Iniciando treinamento com {total_etapas} etapas de curriculum…</azul>", color_auto=False)
         else:
@@ -2888,11 +3023,59 @@ class LLMsTrainer:
             treino_cfg.max_seq_length = global_defaults["max_seq_length"]
             treino_cfg.warmup_steps = global_defaults["warmup_steps"]
 
+            # Identifica se esta é a primeira etapa efetiva (para checkpoint e retomada)
+            is_primeira_etapa_efetiva = (step_index == etapa_retomada)
+            is_retomada_desta_etapa = is_retomada and is_primeira_etapa_efetiva
+
+            # De onde a etapa parte: de um checkpoint dela ou do modelo salvo. Decidido ANTES de
+            # preparar a etapa, que pode alterar a pasta de saída, e de construir o trainer, que
+            # pode truncar as métricas
+            checkpoint_path = None
+            modelo_inicial = None
+            if is_primeira_etapa_efetiva:
+                checkpoint_path = self._find_latest_checkpoint(step_index, step_offset_global)
+                if checkpoint_path is None:
+                    self._exigir_modelo_de_partida(step_index, step_offset_global, estado_pipeline)
+                elif not self._modelo_e_o_de_partida(step_index, step_offset_global, estado_pipeline):
+                    # O modelo salvo não é o de antes da etapa: a retomada depende do checkpoint
+                    modelo_inicial = estado_pipeline.get("modelo_inicial", "desconhecido")
+                if checkpoint_path and retomada.offset_do_checkpoint(checkpoint_path) < step_offset_global:
+                    # Treino concluído e estendido com mais épocas: os acumulados já incluem esta etapa,
+                    # e o global_step do checkpoint também. A contagem parte do início dela
+                    inicio = self._tracker.acumulados_no_step(retomada.offset_do_checkpoint(checkpoint_path))
+                    if inicio is None:
+                        logger.warning("⚠️  Sem registro dos acumulados no início da etapa: os steps, épocas, "
+                                       "instâncias e tokens que ela já tinha serão contados de novo")
+                    else:
+                        step_offset_global = inicio["step_offset_global"]
+                        epoch_offset_global = inicio["epoch_offset_global"]
+                        instancias_acumuladas = inicio["instancias_acumuladas"]
+                        tokens_acumulados = inicio["tokens_acumulados"]
+                self._liberar_nomes_de_checkpoints(step_offset_global, checkpoint_path)
+                if is_retomada:
+                    # Limpa métricas parciais da etapa interrompida (mantém etapas concluídas)
+                    self._limpar_metricas_etapa_interrompida(
+                        etapa_retomada,
+                        ate_step=int(os.path.basename(checkpoint_path).split("-")[1]) if checkpoint_path else 0)
+            resume_from_checkpoint = checkpoint_path is not None
+            if modelo_inicial is None:
+                modelo_inicial = self._id_modelo_salvo()
+
             if is_curriculum:
                 logger.info(f"<azul>🔄 Etapa {step_index+1}/{total_etapas}: '{etapa_atual.alias}'</azul>")
             from lbds.core.sysinfo import MemoryLogger
             MemoryLogger.set_nome_etapa(f"Preparando Etapa {step_index} ({etapa_atual.tipo})")
             self._aplicar_etapa_curriculum(step_index, etapa_atual)
+            # Sem o modelo salvo, a etapa partiria do modelo base sem aviso. Só não importa se o
+            # checkpoint repõe todos os pesos treinados: etapa full, ou pipeline só com LoRA
+            pesos_no_checkpoint = resume_from_checkpoint and (
+                etapa_atual.tipo.lower() == "full" or not self._pipeline_tem_full)
+            em_andamento = step_index > 0 or estado_pipeline.get("status") != self._tracker.STATUS_PENDENTE
+            if self._saida_ilegivel and em_andamento and not pesos_no_checkpoint:
+                raise RuntimeError(
+                    f"O modelo da pasta de saída não pôde ser carregado, e a etapa '{etapa_atual.alias}' parte "
+                    f"dele: {self._yaml_config.modelo.saida}\nVeja o erro de carga acima. Restaure a pasta de uma "
+                    f"cópia ou refaça o treino com --reset.")
             if is_curriculum:
                 # Conta parâmetros treináveis após alternância full/lora
                 n_treinaveis = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
@@ -2907,14 +3090,6 @@ class LLMsTrainer:
                     max_seq_length=etapa_atual.max_seq_length if etapa_atual.max_seq_length > 0 else self._yaml_config.treinamento.max_seq_length,
                     parametros_treinaveis=f"{n_treinaveis:,}/{n_totais:,} ({n_treinaveis/n_totais*100:.2f}%)" if n_totais > 0 else "N/A",
                 )
-
-            # Identifica se esta é a primeira etapa efetiva (para checkpoint e retomada)
-            is_primeira_etapa_efetiva = (step_index == etapa_retomada)
-            is_retomada_desta_etapa = is_retomada and is_primeira_etapa_efetiva
-
-            # Detecta checkpoint ANTES de construir o trainer para preservar métricas
-            checkpoint_path = self._find_latest_checkpoint() if is_primeira_etapa_efetiva else None
-            resume_from_checkpoint = checkpoint_path is not None
 
             # Constrói (ou reconstrói) o trainer com contexto da etapa
             # Se há checkpoint ou retomada de curriculum, preserva arquivos de métricas
@@ -2934,7 +3109,8 @@ class LLMsTrainer:
                 self._global_eval_callback.set_trainer(self.trainer)
 
             # Pipeline Universal: marca início da etapa
-            self._tracker.iniciar_etapa(step_index=step_index, etapa=etapa_atual)
+            self._tracker.iniciar_etapa(step_index=step_index, etapa=etapa_atual,
+                                        modelo_inicial=modelo_inicial, epocas_alvo=target_epochs_yaml)
             tempo_inicio = time.time()
 
             # Valida o modelo antes do treinamento
@@ -2944,17 +3120,7 @@ class LLMsTrainer:
             try:
                 if resume_from_checkpoint:
                     print_cores(f"<azul>🔄 Tentando continuar treinamento a partir do checkpoint: {checkpoint_path}</azul>", color_auto=False)
-                    try:
-                        train_stats = self.trainer.train(resume_from_checkpoint=checkpoint_path)
-                        print_cores("<verde>✅ Treinamento continuado com sucesso a partir do checkpoint</verde>", color_auto=False)
-                        self._historico.evento_checkpoint_retomado(sucesso=True)
-                    except Exception as e:
-                        error_msg = str(e)
-                        print_cores(f"<vermelho>❌ Erro ao continuar do checkpoint: {error_msg}</vermelho>", color_auto=False)
-                        print_cores("<amarelo>🔄 Reiniciando treinamento do início desta etapa...</amarelo>", color_auto=False)
-                        self._historico.evento_checkpoint_retomado(sucesso=False, erro=error_msg)
-
-                        train_stats = self.trainer.train()
+                    train_stats = self._treinar_do_checkpoint(checkpoint_path, step_index, step_offset_global)
                 else:
                     if step_index == 0 and not is_retomada:
                         print_cores("<azul>🆕 Iniciando novo treinamento</azul>", color_auto=False)
@@ -3105,8 +3271,42 @@ class LLMsTrainer:
             )
             self._historico.evento_geracao_estatisticas()
 
+            # Pipeline Universal: atualiza contadores acumulados ANTES de salvar o modelo e registrar
+            # eventos. Os dados de conclusão vão junto com o modelo: numa queda entre salvar e marcar a
+            # etapa como concluída, a retomada a encerra com eles
+            n_gpus = max(torch.cuda.device_count(), 1) if torch.cuda.is_available() else 1
+            effective_batch = (
+                self._yaml_config.treinamento.batch_size
+                * self._yaml_config.treinamento.grad_batch_size
+                * n_gpus
+            )
+            step_offset_global += train_stats.global_step
+            instancias_etapa = train_stats.global_step * effective_batch
+            instancias_acumuladas += instancias_etapa
+            tokens_acumulados += round(instancias_etapa * self._media_tokens_por_instancia)
+            # Usa a época real do Trainer (não pace_epochs configurado) para robustez
+            # com early stopping ou datasets que não dividem exatamente em batches.
+            # ceil() garante que a próxima etapa inicia em fronteira inteira de época.
+            import math
+            epocas_reais = train_stats.metrics.get(
+                "epoch",
+                etapa_atual.pace_epochs if etapa_atual.pace_epochs > 0 else self._yaml_config.treinamento.epochs
+            )
+            epoch_offset_global = math.ceil(epoch_offset_global + epocas_reais)
+            conclusao = dict(
+                train_loss=stats.get("training_loss"),
+                global_step=stats.get("global_step"),
+                tempo_segundos=round(tempo_total, 2),
+                ds_train_len=stats.get("ds_train_len"),
+                ds_eval_len=stats.get("ds_eval_len"),
+                step_offset_acumulado=step_offset_global,
+                epoch_offset_acumulado=epoch_offset_global,
+                instancias_acumuladas=instancias_acumuladas,
+                tokens_acumulados=tokens_acumulados,
+            )
+
             # Grava o modelo antes do último eval (pode dar erro de memória no eval)
-            self._save_model(stats=stats, final=False)
+            self._save_model(stats=stats, final=False, conclusao=conclusao)
 
             # Garante um eval FINAL mesmo que já tenha havido evals em steps
             eval_loss = None
@@ -3138,29 +3338,9 @@ class LLMsTrainer:
                 except Exception as e:
                     logger.warning(f"⚠️  Erro no eval global final: {e}")
             
-            self._save_model(stats=stats)
+            conclusao.update(eval_loss=eval_loss, eval_loss_global=eval_loss_global)
+            self._save_model(stats=stats, conclusao=conclusao)
 
-            # Pipeline Universal: atualiza contadores acumulados ANTES de registrar eventos
-            n_gpus = max(torch.cuda.device_count(), 1) if torch.cuda.is_available() else 1
-            effective_batch = (
-                self._yaml_config.treinamento.batch_size
-                * self._yaml_config.treinamento.grad_batch_size
-                * n_gpus
-            )
-            step_offset_global += train_stats.global_step
-            instancias_etapa = train_stats.global_step * effective_batch
-            instancias_acumuladas += instancias_etapa
-            tokens_acumulados += round(instancias_etapa * self._media_tokens_por_instancia)
-            # Usa a época real do Trainer (não pace_epochs configurado) para robustez
-            # com early stopping ou datasets que não dividem exatamente em batches.
-            # ceil() garante que a próxima etapa inicia em fronteira inteira de época.
-            import math
-            epocas_reais = train_stats.metrics.get(
-                "epoch",
-                etapa_atual.pace_epochs if etapa_atual.pace_epochs > 0 else self._yaml_config.treinamento.epochs
-            )
-            epoch_offset_global = math.ceil(epoch_offset_global + epocas_reais)
-            
             # Registra conclusão no histórico (com acumuladores já atualizados)
             self._historico.evento_treinamento_concluido(
                 stats, alias=etapa_atual.alias, tipo=etapa_atual.tipo,
@@ -3174,17 +3354,7 @@ class LLMsTrainer:
             self._tracker.finalizar_etapa(
                 step_index=step_index,
                 alias=etapa_atual.alias,
-                train_loss=stats.get("training_loss"),
-                eval_loss=eval_loss,
-                eval_loss_global=eval_loss_global,
-                global_step=stats.get("global_step"),
-                tempo_segundos=round(tempo_total, 2),
-                ds_train_len=stats.get("ds_train_len"),
-                ds_eval_len=stats.get("ds_eval_len"),
-                step_offset_acumulado=step_offset_global,
-                epoch_offset_acumulado=epoch_offset_global,
-                instancias_acumuladas=instancias_acumuladas,
-                tokens_acumulados=tokens_acumulados,
+                **conclusao,
             )
 
             # Limpeza de checkpoints da etapa que acabou de concluir
@@ -3372,6 +3542,7 @@ class LLMsTrainer:
                            fusao.learning_rate, treino_cfg.warmup_steps)
         verificar_hash_resume(self._yaml_config.modelo.saida, _hash,
                               tem_checkpoint=resume_from_checkpoint)
+        self._liberar_nomes_de_checkpoints(0, checkpoint_path)
         _spans_path = salvar_fusao_spans(self._yaml_config.modelo.saida, spans_meta, _hash)
         logger.info(f"💾 Metadados dos spans salvos em: {_spans_path}")
 
@@ -3442,16 +3613,7 @@ class LLMsTrainer:
         tempo_inicio = time.time()
         if resume_from_checkpoint:
             print_cores(f"<azul>🔄 Retomando o run fundido do checkpoint: {checkpoint_path}</azul>", color_auto=False)
-            try:
-                train_stats = self.trainer.train(resume_from_checkpoint=checkpoint_path)
-                print_cores("<verde>✅ Treinamento continuado com sucesso a partir do checkpoint</verde>", color_auto=False)
-                self._historico.evento_checkpoint_retomado(sucesso=True)
-            except Exception as e:
-                error_msg = str(e)
-                print_cores(f"<vermelho>❌ Erro ao continuar do checkpoint: {error_msg}</vermelho>", color_auto=False)
-                print_cores("<amarelo>🔄 Reiniciando o run fundido do início...</amarelo>", color_auto=False)
-                self._historico.evento_checkpoint_retomado(sucesso=False, erro=error_msg)
-                train_stats = self.trainer.train()
+            train_stats = self._treinar_do_checkpoint(checkpoint_path)
         else:
             print_cores("<azul>🆕 Iniciando treinamento fundido</azul>", color_auto=False)
             train_stats = self.trainer.train()
@@ -3538,13 +3700,15 @@ class LLMsTrainer:
         )
 
     # ------------------------- salvamento --------------------------------
-    def _save_model(self, stats = None, final: bool = True):
+    def _save_model(self, stats = None, final: bool = True, conclusao: dict = None):
         """Salva o modelo da etapa na pasta de saída.
 
         Args:
             stats: métricas da etapa (metrics_summary.json e RESUMO_TREINO.md)
             final: False no salvamento de segurança antes da última avaliação; nele o LoRA de um
                 pipeline misto fica como adaptador, e o merge é feito no salvamento final
+            conclusao: dados com que a etapa será concluída no estado do curriculum; ficam em
+                ``modelo_salvo.json`` para a retomada
         """
         out_dir = self._yaml_config.modelo.saida
         os.makedirs(out_dir, exist_ok=True)
@@ -3566,12 +3730,17 @@ class LLMsTrainer:
         # Pipeline LoRA puro (sem etapas full):
         #   - Salva apenas adapter files (~50MB). Requer modelo base separado para inferência.
         
-        _salvar_como_full = (
+        _encerra_com_merge = (
             self._pipeline_tem_full 
             and self._lora_applied
-            and final
             and not self._proxima_etapa_continua_lora()
         )
+        _salvar_como_full = _encerra_com_merge and final
+
+        # Registra de que etapa é o modelo, antes de alterar a pasta: se o processo cair durante a
+        # gravação, a retomada sabe que a pasta não tem mais o modelo da etapa anterior
+        _registro = {**self._identificar_etapa(getattr(self, "_etapa_index_atual", 0)), "conclusao": conclusao}
+        self._id_gravacao = retomada.registrar_modelo(out_dir, retomada.GRAVANDO, **_registro)
         
         if _salvar_como_full:
             from lbds.core.sysinfo import MemoryLogger
@@ -3592,6 +3761,9 @@ class LLMsTrainer:
                 print_cores(f"<verde>✅ 💾 LORA SAVE: Adaptador LoRA salvo: {_adapter_st}</verde>", color_auto=False)
             elif os.path.exists(os.path.join(out_dir, "pytorch_model.bin")):
                 print_cores(f"<verde>✅ Modelo PyTorch salvo: pytorch_model.bin</verde>", color_auto=False)
+        retomada.registrar_modelo(
+            out_dir, retomada.PARCIAL if _encerra_com_merge and not final else retomada.COMPLETO,
+            id_gravacao=self._id_gravacao, **_registro)
         # Log detalhado do que foi salvo
         files_saved = []
         for file in os.listdir(out_dir):

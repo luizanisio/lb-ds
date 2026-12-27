@@ -118,9 +118,47 @@ As chaves principais estão abaixo. `lbds-treinar --criar-exemplo` gera um YAML 
   - `train_on_responses_only`: (true/false, padrão true) Calcula a perda apenas nos tokens da resposta (papel `assistant`), ignorando os do prompt.
 
 ## 💾 Retomada e registro dos experimentos
-- **Retomada**: se um treino for interrompido, rode `--treinar` de novo. O treino continua na etapa interrompida, a partir do último checkpoint em `chkpt/` (com `treinamento.resume_from_checkpoint: true`, o padrão), e os contadores acumulados das etapas concluídas (épocas, instâncias e tokens) são restaurados.
+- **Retomada**: se um treino for interrompido, rode `--treinar` de novo. O treino continua na etapa interrompida, a partir do último checkpoint **dela** em `chkpt/` (com `treinamento.resume_from_checkpoint: true`, o padrão; ver [Escolha do checkpoint](#escolha-do-checkpoint)), e os contadores acumulados das etapas concluídas (épocas, instâncias e tokens) são restaurados.
 - **Cópias do YAML**: a pasta de treinamento guarda em `treinamento_config/` uma cópia do YAML a cada execução em que ele mudou em relação à última cópia (`nome (v001).yaml`, `nome (v002).yaml`, …). O `--reset` apaga essas cópias.
 - **Logs e gráficos**: a pasta de treinamento (`treinamento` ou `treinamento (<alias>)`, se `modelo.alias` estiver configurado) reúne os logs, as métricas por step (`training_metrics.jsonl`), o uso de memória, os gráficos de loss e tokens e os arquivos `modelo_info.md`, `treinamento_exemplos.md` e `treinamento_eventos.md`.
+
+### Escolha do checkpoint
+
+O nome `checkpoint-NNNNN` traz o step do treino inteiro. O `global_step` do `trainer_state.json`, que o HF Trainer usa para saber quantos steps já foram feitos, conta só os da etapa. Por isso um checkpoint só serve para a etapa que o gravou. Cada um tem um `etapa.json` (índice, alias e tipo da etapa, step na etapa, step global, offset e versão do lb-ds), gravado por último: a existência dele indica checkpoint completo.
+
+A retomada examina os checkpoints do mais novo para o mais antigo e usa o primeiro que serve. O log informa o escolhido e o motivo de cada recusa.
+
+| Situação do checkpoint | Decisão |
+|---|---|
+| `etapa.json` da etapa atual, com o mesmo tipo (`lora`/`full`) | retoma dele |
+| `etapa.json` de outra etapa | recusa |
+| Sem `etapa.json` (gravado até a 0.3.0) | retoma dele só se o step do nome for o início da etapa mais o `global_step` |
+| Incompleto ou ilegível (estado, pesos ou otimizador) | recusa e tenta o anterior da mesma etapa |
+| LoRA já incorporado aos pesos salvos (`lora_mesclado.json`) | recusa |
+| Nenhum serve | refaz a etapa do início, a partir do modelo salvo pela anterior, com aviso no log |
+
+- **Checkpoints recusados** que ocupam nomes que a etapa ainda vai gravar são movidos para `chkpt/recusados/`. Nada é apagado, exceto pelo `--reset`; a pasta pode ser removida para liberar espaço.
+- **Modelo de partida**: `modelo_salvo.json`, na pasta do modelo, registra que etapa gravou o modelo e se a gravação terminou. Se a etapa interrompida já tinha terminado e salvo o modelo, ela é dada como concluída, sem novo treino; nesse caso, se a queda foi na última etapa, `eval_loss_mesclado` não é calculado. Se a etapa não tem checkpoint e o modelo salvo já é (ou pode ser) o dela, o treino para com erro, porque refazê-la treinaria duas vezes com os mesmos dados.
+- **Melhor checkpoint**: se ele é anterior à queda e nada melhora depois, é ele que fica no modelo salvo. Se a pasta dele não existe mais, a escolha segue com os que restam da etapa, com aviso no log.
+- **Falha ao carregar o checkpoint** (por exemplo, `lora.r` alterado no YAML): o treino para com erro e o modelo salvo não é alterado.
+- **Métricas**: em etapas a partir da segunda, os registros de `training_metrics.jsonl` até o checkpoint retomado são mantidos, e os posteriores são refeitos.
+
+Ao estender um treino já concluído, etapas acrescentadas no fim do YAML são treinadas em ordem, a partir do modelo salvo. Sem etapa nova, mais épocas na última etapa a fazem continuar.
+
+- Quando a última etapa continua do checkpoint dela, os acumulados (steps, épocas, instâncias e tokens) contam cada step uma vez: 6 steps estendidos para 12 aparecem como 12.
+- Quando ela roda de novo, inteira, sobre o modelo salvo (LoRA já mesclado ou sem checkpoint), os steps novos são somados aos anteriores, porque o modelo passou pelos dois treinos.
+- Mais épocas em etapas já concluídas que não são a última do YAML não têm efeito, inclusive na que era a última antes de acrescentar outras.
+
+### ⚠️ Treinos retomados com versões até a 0.3.0
+
+Se o processo caísse numa etapa a partir da segunda antes do primeiro checkpoint dela, a retomada usava o checkpoint da etapa anterior: os steps que ela tinha eram descontados da etapa nova, que podia ser pulada inteira, sem erro. Treinos sem interrupção, de etapa única ou no modo fusão não são afetados.
+
+Para identificar um treino afetado:
+
+1. Em `curriculum_metrics.jsonl`, procure etapas com `etapa_inicio` repetido (houve retomada). Na etapa pulada inteira, o `etapa_fim` tem `train_loss` 0 e `global_step` maior que os steps previstos; na pulada em parte, `tempo_segundos` é menor que o esperado.
+2. Isso não basta para confirmar: uma retomada correta também repete `etapa_inicio` e reduz o tempo. Compare o step do evento `CHECKPOINT ENCONTRADO`, em `treinamento_eventos.md`, com o `step_offset_acumulado` do `etapa_fim` da etapa anterior. Se o step é **menor ou igual**, o checkpoint era de outra etapa.
+
+As etapas a partir da afetada precisam ser treinadas de novo.
 
 ---
 
@@ -210,7 +248,7 @@ Quando o curriculum combina etapas `lora` e `full`, cada etapa parte dos pesos d
 | lora→full | Sim, sempre | Recarrega em 16 bits o modelo já mesclado, sem adaptadores |
 | full→lora | Sim, se `nbits` ou a atenção mudam | Recarrega o modelo salvo pela etapa full e aplica um LoRA novo |
 
-**LoRA novo:** a primeira etapa LoRA depois de uma `full` começa com adaptadores do zero, sobre os pesos já consolidados. Na retomada no meio da etapa, os adaptadores vêm do checkpoint (`chkpt/`).
+**LoRA novo:** a primeira etapa LoRA depois de uma `full` começa com adaptadores do zero, sobre os pesos já consolidados. Na retomada no meio da etapa, os adaptadores vêm do checkpoint dela (`chkpt/`).
 
 **Fronteiras com `nbits: 4`:** as etapas LoRA treinam e avaliam sobre a base quantizada em 4 bits; o merge e as etapas `full` usam os pesos em 16 bits. O LoRA é somado a pesos ligeiramente diferentes daqueles sobre os quais treinou, e o eval das etapas LoRA não mede o modelo mesclado. Com `nbits: 16` nas etapas LoRA essa diferença não existe.
 
@@ -229,7 +267,8 @@ Pipelines só com LoRA ou só com Full não são afetados. Em Full → LoRA, o m
 ### Arquivos Chave
 
 - `model_loader.py` → `ModelLoader.salvar_lora_mesclado()` (merge em 16 bits e conferência).
-- `trainer.py` → `_save_model()` (quando mesclar), `_load_model()` (de onde partem os pesos), `_aplicar_etapa_curriculum()` (recarga entre etapas), `_find_latest_checkpoint()` (retomada), `_avaliar_modelo_mesclado()` (eval do modelo salvo).
+- `trainer.py` → `_save_model()` (quando mesclar), `_load_model()` (de onde partem os pesos), `_aplicar_etapa_curriculum()` (recarga entre etapas), `_avaliar_modelo_mesclado()` (eval do modelo salvo).
+- `retomada.py` → `escolher_checkpoint()` (que checkpoint retomar) e `ler_modelo()` (de que etapa é o modelo salvo).
 - `actions.py` → `_detectar_tipo_modelo_saida()` (identifica se a saída é Lora puro ou Full auto-contido).
 
 ---
@@ -515,6 +554,7 @@ Com `flash_attention_2: true`, sem o pacote `flash-attn` mas com o SDPA do PyTor
 | `avaliar.py`, `export.py` | CLI `lbds-predizer`: `--info`, `--stats`, predições e merge. Roda em processo separado do treino, de modo que predições e estatísticas não disputam VRAM com o grafo de autograd e os estados do otimizador |
 | `config.py` | `YamlTreinamento`: carga e validação do YAML |
 | `pipeline.py` | `EtapaCurriculum`, `construir_etapas()` e `CurriculumTracker` (`curriculum_state.json` e `curriculum_metrics.jsonl`) |
+| `retomada.py` | escolha do checkpoint na retomada, melhor checkpoint e registro do modelo salvo (`etapa.json` e `modelo_salvo.json`) |
 | `dataset.py` | carga das entradas e saídas, divisão treino/validação/teste e descriptografia |
 | `trainer.py` | `LLMsTrainer`: carga do modelo, etapas do curriculum, descongelamento e salvamento |
 | `fusao.py` | modo fusão (ver [`treinamento_unfreeze_fusao.md`](treinamento_unfreeze_fusao.md)) |

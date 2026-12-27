@@ -426,7 +426,7 @@ class HistoricoTreinamento:
         else:
             self.registrar_evento(
                 "FALHA AO RETOMAR CHECKPOINT",
-                f"- **Erro:** {erro}\n- Treinamento reiniciado do início",
+                f"- **Erro:** {erro}\n- Treinamento interrompido, sem alterar o modelo salvo",
             )
 
     def evento_etapa_curriculum(

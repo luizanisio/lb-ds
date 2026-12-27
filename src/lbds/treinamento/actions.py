@@ -25,6 +25,7 @@ import gc
 
 
 from lbds.treinamento.logging import get_logger, log_separador, log_bloco
+from lbds.treinamento.retomada import ARQ_MODELO_SALVO, PASTA_RECUSADOS
 
 logger = get_logger(__name__)
 
@@ -200,7 +201,10 @@ def executar_reset(yaml_path: str, confirmar: bool = True) -> bool:
     tem_modelo = _verificar_modelo_treinado(yaml_config)
     tem_checkpoints, qtd_checkpoints = _verificar_checkpoints_existem(yaml_config)
     
-    if not tem_modelo and not tem_checkpoints:
+    # Sem o modelo, o estado do curriculum ainda faria o próximo treino continuar do meio
+    tem_estado = os.path.exists(os.path.join(output_dir, "curriculum_state.json"))
+    
+    if not tem_modelo and not tem_checkpoints and not tem_estado:
         logger.info("<verde>\n✅ Nada para limpar - não existe modelo treinado nem checkpoints.</verde>")
         return False
     
@@ -213,6 +217,8 @@ def executar_reset(yaml_path: str, confirmar: bool = True) -> bool:
     if tem_checkpoints:
         checkpoint_dir = os.path.join(output_dir, "chkpt")
         logger.info(f"   • {qtd_checkpoints} checkpoint(s) em: {checkpoint_dir}")
+    if tem_estado:
+        logger.info(f"   • Estado do treino em: {output_dir}")
     
     # Pede confirmação
     if confirmar:
@@ -235,6 +241,9 @@ def executar_reset(yaml_path: str, confirmar: bool = True) -> bool:
                     removidos += 1
                     logger.debug(f"   Removido: {item}")
             logger.info(f"<verde>   ✅ {removidos} checkpoint(s) removido(s) de: {checkpoint_dir}</verde>")
+        
+        # Remove também os checkpoints recusados em retomadas
+        shutil.rmtree(os.path.join(output_dir, "chkpt", PASTA_RECUSADOS), ignore_errors=True)
         
         # Remove o modelo treinado (LoRA ou FULL) — apenas arquivos soltos, não a pasta inteira.
         # Precisa remover também pesos/config do FULL: se sobrarem config.json + *.safetensors,
@@ -302,7 +311,7 @@ def executar_reset(yaml_path: str, confirmar: bool = True) -> bool:
         
         # Limpa logs de processamento antigos
         for log_file in ["metrics_stream.jsonl", "curriculum_state.json", "curriculum_metrics.jsonl",
-                         "lora_mesclado.json"]:
+                         "lora_mesclado.json", ARQ_MODELO_SALVO]:
             log_path = os.path.join(output_dir, log_file)
             if os.path.exists(log_path):
                 os.remove(log_path)

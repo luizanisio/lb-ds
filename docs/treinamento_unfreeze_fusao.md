@@ -219,6 +219,10 @@ batch efetivo, spans). No resume:
 3. O dataloader retoma por **fast-forward determinístico** até a posição exata do stream
    (minutos, sem GPU).
 
+O checkpoint é escolhido como no curriculum segmentado (ver "Escolha do checkpoint" em
+[`treinamento.md`](treinamento.md)): incompletos são recusados e vale o anterior. Se o escolhido não
+puder ser carregado, o treino para com erro.
+
 > `curriculum_state.json` **NÃO** é usado no modo fundido.
 
 ---

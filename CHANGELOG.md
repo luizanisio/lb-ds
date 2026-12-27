@@ -3,6 +3,56 @@
 As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/). Para reproduzir
 resultados publicados, fixe a versão exata (`lb-ds==X.Y.Z`).
 
+## [0.3.1] — 2026-12-27
+
+Correções na retomada de treinos interrompidos. Treinos sem interrupção não são afetados.
+
+### Corrigido
+- **Retomada depois de uma queda no início de uma etapa: a etapa era pulada, em parte ou inteira.** Se o
+  processo caía antes do primeiro checkpoint da etapa, a retomada usava o da etapa anterior, e os steps
+  dele eram descontados da etapa nova. Não havia erro: o log informava sucesso.
+  - **São afetados os treinos com curriculum segmentado, em qualquer combinação de LoRA e Full, que caíram
+    logo após a troca de etapa e foram retomados.** Também os treinos concluídos que ganharam uma etapa
+    nova no YAML, quando a etapa anterior ainda tinha checkpoint. A exceção é a etapa que segue um LoRA
+    mesclado pela 0.3.0, que já recusava esses checkpoints. Etapa única e modo fusão não são afetados.
+  - Como identificar: em `curriculum_metrics.jsonl`, etapa com `etapa_inicio` repetido e `train_loss` 0 ou
+    tempo menor que o esperado. Para confirmar: `docs/treinamento.md`, seção "Treinos retomados com versões
+    até a 0.3.0".
+  - Agora cada checkpoint registra a etapa dele em `etapa.json`, e a retomada só usa os da etapa atual. Sem
+    nenhum, a etapa é refeita do início, com aviso. Treinos iniciados com a 0.3.0 podem ser retomados: nos
+    checkpoints sem `etapa.json`, a etapa é conferida pelo step.
+- **Duas ou mais etapas acrescentadas de uma vez a um treino concluído: só a última era treinada.** As
+  intermediárias eram puladas sem aviso. Agora o treino continua na primeira etapa acrescentada. São
+  afetados os treinos estendidos dessa forma: em `curriculum_metrics.jsonl`, falta o `etapa_inicio` das
+  etapas intermediárias.
+- **Treino concluído e estendido com mais épocas: custo contado em dobro.** Quando a última etapa continuava
+  do checkpoint dela, os steps, épocas, instâncias e tokens já feitos eram somados de novo (6 steps
+  estendidos para 12 apareciam como 18), também nos nomes dos checkpoints, nas curvas e nos gráficos
+  `custo_*`. O treino executado e o modelo estavam certos. São afetados só os treinos estendidos dessa
+  forma; os arquivos já gravados não são atualizados.
+- **Melhor checkpoint perdido na retomada.** Se o checkpoint usado na retomada era o melhor até ali e nada
+  melhorava depois, o modelo salvo era o do último step, e não o melhor. O log mostrava "Could not locate
+  the best model". **São afetados os treinos retomados nessa situação, inclusive de etapa única e no modo
+  fusão.** O caminho passa a ser corrigido ao gravar e, nos checkpoints já existentes, ao retomar.
+- Queda entre salvar o modelo e marcar a etapa como concluída: com o LoRA já mesclado ou sem checkpoints, a
+  etapa era treinada de novo sobre o próprio resultado. Agora ela é dada como concluída ou, se não for
+  possível saber de que etapa é o modelo salvo, o treino para com erro.
+- Falha ao carregar o checkpoint, ou qualquer erro no treino retomado: a etapa recomeçava com o modelo que
+  estava em memória, talvez já alterado. Agora o treino para com o erro.
+- Checkpoint incompleto: a retomada desistia de todos. Agora tenta o anterior da mesma etapa.
+- Etapa refeita com checkpoints de outra tentativa no disco: os novos não eram renomeados, e o melhor modelo
+  podia ser carregado da tentativa anterior. Os antigos agora vão para `chkpt/recusados/`.
+- Retomada de etapa LoRA que segue outra LoRA, em pipeline misto com `full_com_sdpa: true` e sem o pacote
+  flash-attn: o adaptador era mesclado antes da hora e os checkpoints da etapa eram recusados.
+- Retomada no meio de uma etapa a partir da segunda: os registros de `training_metrics.jsonl` anteriores ao
+  checkpoint eram apagados, e com eles o custo do melhor checkpoint, se fosse um desses.
+- Se o modelo da pasta de saída não abre, uma etapa que parte dele para com erro. Antes partia do modelo base.
+- `--reset` limpa o estado do treino mesmo que o modelo e os checkpoints já tenham sido apagados à mão.
+
+### Adicionado
+- `modelo_salvo.json` na pasta do modelo: que etapa o gravou e se a gravação terminou.
+- O log informa o checkpoint usado na retomada e o motivo de cada recusa.
+
 ## [0.3.0] — 2026-12-27
 
 Correções no treino com etapas LoRA e Full no mesmo curriculum e no custo do modelo salvo.

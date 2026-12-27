@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from dataclasses import dataclass, field, asdict
 
 from lbds.treinamento.logging import get_logger
+from lbds.treinamento.retomada import gravar_json
 
 logger = get_logger(__name__)
 
@@ -132,12 +133,20 @@ class CurriculumTracker:
     CHAVES_OFFSETS = ("step_offset_acumulado", "epoch_offset_acumulado",
                       "instancias_acumuladas", "tokens_acumulados")
 
+    #: Dados da etapa em andamento que uma falha não pode apagar: ``modelo_inicial`` é o id do modelo
+    #: salvo de que a etapa partiu ("" = modelo base) e ``epocas_alvo``, o total de épocas pedido.
+    CHAVES_ETAPA = ("modelo_inicial", "epocas_alvo")
+
     # --- Estado ---
 
     def _offsets_atuais(self) -> Dict[str, Any]:
         """Offsets acumulados presentes no estado salvo (vazio se ainda não há etapa concluída)."""
+        return self._preservar(*self.CHAVES_OFFSETS)
+
+    def _preservar(self, *chaves: str) -> Dict[str, Any]:
+        """Campos do estado salvo a repetir no próximo (só os que existem)."""
         estado = self.carregar_estado()
-        return {k: estado[k] for k in self.CHAVES_OFFSETS if k in estado}
+        return {k: estado[k] for k in chaves if k in estado}
     
     def carregar_estado(self) -> Dict[str, Any]:
         """Carrega estado do pipeline ou retorna estado inicial."""
@@ -159,8 +168,7 @@ class CurriculumTracker:
             **extras
         }
         os.makedirs(self.output_dir, exist_ok=True)
-        with open(self.state_file, "w", encoding="utf-8") as f:
-            json.dump(estado, f, ensure_ascii=False, indent=2)
+        gravar_json(self.state_file, estado)
     
     # --- Métricas ---
     
@@ -176,14 +184,18 @@ class CurriculumTracker:
         with open(self.metrics_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(registro, ensure_ascii=False) + "\n")
     
-    def iniciar_etapa(self, step_index: int, etapa: EtapaCurriculum) -> None:
-        """Marca início de uma etapa do curriculum."""
+    def iniciar_etapa(self, step_index: int, etapa: EtapaCurriculum, **dados_etapa) -> None:
+        """Marca início de uma etapa do curriculum.
+
+        ``dados_etapa`` são os campos de ``CHAVES_ETAPA``; os que valem ``None`` não são gravados.
+        """
         self.salvar_estado(
             current_step=step_index,
             status=self.STATUS_RUNNING,
             alias=etapa.alias,
             tipo=etapa.tipo,
             **self._offsets_atuais(),
+            **{k: v for k, v in dados_etapa.items() if v is not None},
         )
         self.registrar_metrica(
             alias=etapa.alias,
@@ -211,6 +223,7 @@ class CurriculumTracker:
             epoch_offset_acumulado=metricas.get("epoch_offset_acumulado", 0.0),
             instancias_acumuladas=metricas.get("instancias_acumuladas", 0),
             tokens_acumulados=metricas.get("tokens_acumulados", 0),
+            **self._preservar("epocas_alvo"),
         )
         self.registrar_metrica(alias=alias, event="etapa_fim", **metricas)
         logger.info(f"<verde>✅ Etapa {step_index} finalizada: alias='{alias}'</verde>")
@@ -222,7 +235,7 @@ class CurriculumTracker:
             status=self.STATUS_FAILED,
             alias=alias,
             erro=erro,
-            **self._offsets_atuais(),
+            **self._preservar(*self.CHAVES_OFFSETS, *self.CHAVES_ETAPA),
         )
         self.registrar_metrica(alias=alias, event="etapa_falha", erro=erro)
         logger.error(f"<vermelho>❌ Etapa {step_index} falhou: alias='{alias}' - {erro}</vermelho>")
@@ -280,9 +293,10 @@ class CurriculumTracker:
             return 0, {}
         
         # Pipeline finalizado mas desbloqueado (usuário aumentou epochs/etapas)
-        # Retoma na última etapa com offsets acumulados preservados
+        # Retoma na primeira etapa acrescentada (current_step é o total de etapas já concluídas) ou,
+        # sem etapa nova, na última; os offsets acumulados são preservados
         if status == "finished":
-            etapa_retomada = max(0, total_etapas - 1)
+            etapa_retomada = max(0, min(current_step, total_etapas - 1))
             acumulados = {
                 "step_offset_global": estado.get("step_offset_acumulado", 0),
                 "epoch_offset_global": estado.get("epoch_offset_acumulado", 0.0),
@@ -305,7 +319,9 @@ class CurriculumTracker:
         # Garante limites válidos
         etapa_retomada = min(etapa_retomada, total_etapas)
         
-        if etapa_retomada <= 0:
+        # Na primeira etapa só há offsets se o treino, de etapa única, já tinha sido concluído e
+        # estava sendo estendido com mais épocas
+        if etapa_retomada <= 0 and not estado.get("step_offset_acumulado"):
             return 0, {}
         
         # Recupera offsets acumulados do curriculum_state.json
@@ -336,6 +352,63 @@ class CurriculumTracker:
         )
         
         return etapa_retomada, acumulados
+
+    def _eventos(self) -> List[Dict[str, Any]]:
+        """Registros de curriculum_metrics.jsonl (vazio se não há arquivo)."""
+        eventos = []
+        if os.path.isfile(self.metrics_file):
+            with open(self.metrics_file, "r", encoding="utf-8") as f:
+                for linha in f:
+                    try:
+                        eventos.append(json.loads(linha))
+                    except json.JSONDecodeError:
+                        continue
+        return eventos
+
+    def offsets_da_etapa(self, step_index: int) -> set:
+        """Steps do treino em que a etapa começou, segundo curriculum_metrics.jsonl.
+
+        É mais de um quando um treino concluído foi estendido com mais épocas: a última etapa volta a
+        rodar, e o acumulado já a inclui.
+        """
+        offsets, acumulado = set(), 0
+        for reg in self._eventos():
+            if reg.get("event") == "etapa_inicio" and reg.get("step_index") == step_index:
+                offsets.add(acumulado)
+            elif reg.get("event") == "etapa_fim":
+                acumulado = reg.get("step_offset_acumulado") or acumulado + (reg.get("global_step") or 0)
+        return offsets
+
+    def acumulados_no_step(self, step_offset: int) -> Optional[Dict[str, Any]]:
+        """Contadores acumulados quando o treino estava em ``step_offset``, o fim de uma etapa.
+
+        Mesmo formato de ``obter_estado_retomada``; ``None`` se nenhuma etapa terminou nesse step.
+        """
+        if step_offset == 0:
+            return {"step_offset_global": 0, "epoch_offset_global": 0.0,
+                    "instancias_acumuladas": 0, "tokens_acumulados": 0}
+        for reg in reversed(self._eventos()):
+            if reg.get("event") == "etapa_fim" and reg.get("step_offset_acumulado") == step_offset:
+                return {
+                    "step_offset_global": step_offset,
+                    "epoch_offset_global": reg.get("epoch_offset_acumulado", 0.0),
+                    "instancias_acumuladas": reg.get("instancias_acumuladas", 0),
+                    "tokens_acumulados": reg.get("tokens_acumulados", 0),
+                }
+        return None
+
+    def inicio_da_etapa(self, step_index: int) -> Optional[float]:
+        """Quando a etapa em andamento começou (timestamp), sem contar as retomadas; None se não há registro."""
+        inicio = None
+        for reg in self._eventos():
+            if reg.get("event") == "etapa_fim":
+                inicio = None
+            elif reg.get("event") == "etapa_inicio" and reg.get("step_index") == step_index and inicio is None:
+                try:
+                    inicio = datetime.fromisoformat(reg["timestamp"]).timestamp()
+                except (KeyError, ValueError):
+                    pass
+        return inicio
 
     def _recalcular_offsets_de_metricas(self, etapa_retomada: int) -> Optional[Dict[str, Any]]:
         """Fallback: recalcula offsets a partir de curriculum_metrics.jsonl.

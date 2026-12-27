@@ -44,6 +44,7 @@ MODULOS = [
     "lbds.treinamento.monitor",
     "lbds.treinamento.pipeline",
     "lbds.treinamento.report",
+    "lbds.treinamento.retomada",
     "lbds.treinamento.to_ollama",
     "lbds.treinamento.consolidar_graficos",
     "lbds.treinamento.tiktoken_utils",
